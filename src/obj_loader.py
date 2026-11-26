@@ -11,6 +11,15 @@ logger = logging.getLogger(__name__)
 
 def parseMaterials(path):
   materials = {}
+  """
+  {
+    currentMat: {
+      "color": [1,1,1],
+      "file" :  str,
+      "id"   :  int
+    }
+  }
+  """
   currentMat = None
   file_path = Path(path)
   if file_path.exists():
@@ -20,10 +29,14 @@ def parseMaterials(path):
       arr = string.split(" ")
       match arr[0]:
         case "newmtl":
-          materials[arr[1]] = [1, 1, 1]
           currentMat = arr[1]
+          materials[currentMat] = {"color": [1.0, 1.0, 1.0], "file": None, "id": len(materials.keys)}
         case "Kd":
-          materials[currentMat] = [arr[1], arr[2], arr[3]]
+          materials[currentMat]["color"] = [float(arr[1]), float(arr[2]), float(arr[3])]
+        case "map_Kd":
+          textureFilePath = " ".join(line.strip().split(" ")[1:])
+          materials[currentMat]["file"] = textureFilePath
+          # do sth with os.path.dirname(path) + f"/{textureFilePath}"
   return materials
 
 
@@ -57,9 +70,9 @@ def parseFile(path):
   file_path = Path(path)
   if file_path.exists():
     file = file_path.read_text()
-    vNone = [None for i in obj["v"][0]] if len(obj["v"]) > 0 else None
-    vtNone = [None for i in obj["vt"][0]] if len(obj["vt"]) > 0 else None
-    vnNone = [None for i in obj["vn"][0]] if len(obj["vn"]) > 0 else None
+    vNone  = None 
+    vtNone = None 
+    vnNone = None 
     materials = {}
     currentMat = None
     for line in file.split("\n"):
@@ -74,44 +87,50 @@ def parseFile(path):
         case "v":
           obj["v"].append([float(i) for i in arr[1:]])
           if vNone is None:
-            vNone = [None for i in obj["v"][0]] if len(obj["v"]) > 0 else None
+            vNone = [0.0 for i in obj["v"][0]]
         case "vt":
-          obj["vt"].append([float(i) for i in arr[1:3]])
+          obj["vt"].append([float(i) for i in arr[1:3]]+[-1])
           if vtNone is None:
-            vtNone = [None for i in obj["vt"][0]] if len(obj["vt"]) > 0 else None
+            vtNone = [0.0 for i in obj["vt"][0]]
         case "vn":
           obj["vn"].append([float(i) for i in arr[1:]])
           if vnNone is None:
-            vnNone = [None for i in obj["vn"][0]] if len(obj["vn"]) > 0 else None
+            vnNone = [0.0 for i in obj["vn"][0]]
         case "f":
-          keys = arr[1:]
-          if len(keys) < 3:
+          faceCorners = arr[1:]
+
+          if len(faceCorners) < 3:
             continue
-          newKeys = [keys[0], keys[1], keys[2]]
-          for i in range(3, len(keys)):
-            newKeys += [keys[0], keys[i - 1], keys[i]]
-          for key in newKeys:
+
+          corners = [faceCorners[0], faceCorners[1], faceCorners[2]]
+          
+          for i in range(3, len(faceCorners)):
+            corners += [faceCorners[0], faceCorners[i - 1], faceCorners[i]]
+          for corner in corners:
             # resolve relative indices now, so the hashmap key is unambiguous
-            parts = (key.split("/") + ["", ""])[:3]
-            vi = resolve(parts[0], len(obj["v"]))
+            parts = (corner.split("/") + ["", ""])[:3]
+            vi = resolve(parts[0], len(obj["v" ]))
             ti = resolve(parts[1], len(obj["vt"]))
             ni = resolve(parts[2], len(obj["vn"]))
             cacheKey = (vi, ti, ni, currentMat)
 
             index = tripletHashmap.get(cacheKey)
+            matterial = materials.get(currentMat, {})
             if index is None:
               data["vertices"].append(obj["v"][vi])
-              data["colors"].append(materials.get(currentMat, [1.0, 1.0, 1.0]))
+              data["colors"].append(matterial.get("color", [1.0, 1.0, 1.0]))
 
               # always append something, so all arrays stay the same length
-              if ti is None:
-                data["uvs"].append([0.0, 0.0])
+              if ti is None or not hasUv:
+                # data["uvs"].append(vtNone)
                 hasUv = False
               else:
-                data["uvs"].append(obj["vt"][ti])
+                uv = obj["vt"][ti]
+                uv[2] = 0.0 if matterial.get("file", None) is None else matterial.get("id", -1)
+                data["uvs"].append(uv)
 
-              if ni is None:
-                data["normals"].append([0.0, 0.0, 0.0])
+              if ni is None or not hasNormal:
+                # data["normals"].append(vnNone)
                 hasNormal = False
               else:
                 data["normals"].append(obj["vn"][ni])
@@ -128,12 +147,11 @@ def parseFile(path):
   # partial UVs/normals are unusable
   if not hasUv:
     data["uvs"] = []
-  if not hasNormal:
-    data["normals"] = []
   logger.debug("parsing finished")
-
   tools.dataToNumpyArray(data)
-  tools.vertexNeighborNormals(data) if data["normals"].size == 0 else None
+  
+  if not hasNormal:
+    tools.vertexNeighborNormals(data)
   # temp override default texture mapping of colors            vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
   # tools.normalColoring(data) if data["colors"] is None == 0 or data["colors"].shape[
   #   1

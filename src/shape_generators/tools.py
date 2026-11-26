@@ -10,12 +10,25 @@ def dataStructure():
   return {
     "vertices": [],  # : np.array((n, 3))
     "indices": [],  # (optional): np.array((n)) if ommited, will be picking k-tuples from the vertices array where k is the size of primitive (eg 3 for triangles)
-    "uvs": [],
-    "colors": [],  # : np.array((n, 3)) each component must be in [0, 1]
+    "uvs": [],      # : np.array((n, 3)) each component must be in [0, 1]  [x,y,id]
+    "mat_ids": [],
+    # "colors": [],  # : np.array((n, 3)) each component must be in [0, 1]
     "normals": [],  # : np.array((n, 3))
     "gl_mode": GL.GL_TRIANGLES,  # : GL mode, indicating the rendering mode (eg: GL\_TRIANGLES, GL\_TRIANGL_STRIP, ...)
+    "materials": [], 
+    
   }
 
+"""
+materials = [
+  {
+  "Ka": np.array((3)) or file_path,
+  "Kd": np.array((3)) or file_path,
+  "Ks": np.array((3)) or file_path,
+  "Ns": float ,
+  }
+]
+"""
 
 def dataToNumpyArray(data):
   if not isinstance(data["vertices"], np.ndarray):
