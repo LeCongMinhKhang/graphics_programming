@@ -10,13 +10,12 @@ def dataStructure():
   return {
     "vertices": [],  # : np.array((n, 3))
     "indices": [],  # (optional): np.array((n)) if ommited, will be picking k-tuples from the vertices array where k is the size of primitive (eg 3 for triangles)
-    "uvs": [],      # : np.array((n, 3)) each component must be in [0, 1]  [x,y,id]
+    "uvs": [],      # : np.array((n, 2)) each component must be in [0, 1]
     "mat_ids": [],
     # "colors": [],  # : np.array((n, 3)) each component must be in [0, 1]
     "normals": [],  # : np.array((n, 3))
     "gl_mode": GL.GL_TRIANGLES,  # : GL mode, indicating the rendering mode (eg: GL\_TRIANGLES, GL\_TRIANGL_STRIP, ...)
     "materials": [], 
-    
   }
 
 """
@@ -37,10 +36,19 @@ def dataToNumpyArray(data):
     data["indices"] = np.array(data["indices"], dtype=np.uint32)
   if not isinstance(data["uvs"], np.ndarray):
     data["uvs"] = np.array(data["uvs"], dtype=np.float32) if data["uvs"] else None
-  if not isinstance(data["colors"], np.ndarray):
-    data["colors"] = np.array(data["colors"], dtype=np.float32) if data["colors"] else None
+  if not isinstance(data["mat_ids"], np.ndarray):
+    data["indices"] = np.array(data["mat_ids"], dtype=np.uint32)
   if not isinstance(data["normals"], np.ndarray):
     data["normals"] = np.array(data["normals"], dtype=np.float32)
+
+  def standardizeMaterial(input):
+    return {
+      "Ka": np.array(input["Ka"], dtype=np.float32) ,
+      "Kd": np.array(input["Kd"], dtype=np.float32) ,
+      "Ks": np.array(input["Ks"], dtype=np.float32) ,
+      "Ns": np.float32(input["Ns"])                 ,
+    }
+  data["materials"] = [standardizeMaterial(i) for i in data["materials"]]
 
 
 def quads2triangles(listOfQuads):
@@ -104,11 +112,6 @@ def getUvSide(data, isTheSame, seamVertices, common, withGroups=None):
 
 
 def uvSlicer(data, seams, debug=False, withGroups=False):
-  # there are a few groups of vertices with specific relation to the seam vertices
-  # + add1 = vertices that connects to 2 of the seam's to form a face (unknown which side it is)
-  # + add2 = when 1 seam vertex connects to 2 non seam vertices to form a face (unknown which side it is)
-  # there is potential to have it be that a "side" of a seam is determined by a set of add1s and add2s that shares an non seam vertices
-
   def assignSideToFaces(facesI):
     nonlocal indices, groups, fullSeam, seam2
     for i in facesI:
@@ -188,7 +191,7 @@ def uvSlicer(data, seams, debug=False, withGroups=False):
       #     groups = [g for g in groups if len(g["v"])>0]
 
   def makeFaceVerticesCopy(g, longest):
-    nonlocal vertices, normals, colors, indices, splits, groups, plannedRedirection, isTheSame
+    nonlocal vertices, normals, mat_ids, indices, splits, groups, plannedRedirection, isTheSame
     faces = {i for i in groups[g]["f"]}
     toBeCopied = [indices[i + j] for j in range(3) for i in faces if indices[i + j] in splits]
 
@@ -207,7 +210,7 @@ def uvSlicer(data, seams, debug=False, withGroups=False):
           else vertices[tbc]
         )
         normals.append(normals[tbc]) if normals != [] else None
-        colors.append(colors[tbc]) if colors != [] else None
+        mat_ids.append(mat_ids[tbc]) if mat_ids != [] else None
 
     groupsCount = len(groups)
     budget = 1 / groupsCount
@@ -230,8 +233,6 @@ def uvSlicer(data, seams, debug=False, withGroups=False):
             isTheSame[indices[f + v]] = {}
           isTheSame[indices[f + v]][g] = indexOfCopy + offset if g != longest else indices[f + v]
 
-          # if debug:
-          #   colors[indexOfCopy+offset if g != longest else indices[f+v]] = rgb
         except ValueError:
           continue
 
@@ -240,7 +241,7 @@ def uvSlicer(data, seams, debug=False, withGroups=False):
     data["vertices"].tolist() if isinstance(data["vertices"], np.ndarray) else data["vertices"]
   )
   normals = data["normals"].tolist() if isinstance(data["normals"], np.ndarray) else data["normals"]
-  colors = data["colors"].tolist() if isinstance(data["colors"], np.ndarray) else data["colors"]
+  mat_ids = data["mat_ids"].tolist() if isinstance(data["mat_ids"], np.ndarray) else data["mat_ids"]
 
   splits = []
   fullSeam = []
@@ -261,7 +262,7 @@ def uvSlicer(data, seams, debug=False, withGroups=False):
     seam2 += [{tearSplitsTear[i], tearSplitsTear[i + 1]} for i in range(len(tearSplitsTear) - 1)]
     for t in seam["tears"]:
       if t is not None and debug:
-        colors[t] = [0.0, 0.0, 1.0]
+        mat_ids[t] = 0
 
   groups = []
 
@@ -284,7 +285,7 @@ def uvSlicer(data, seams, debug=False, withGroups=False):
     indices[k] = v
   data["vertices"] = vertices
   data["normals"] = normals
-  data["colors"] = colors
+  data["mat_ids"] = mat_ids
   data["indices"] = indices
   dataToNumpyArray(data)
   if withGroups:
@@ -354,7 +355,13 @@ def simple_ngonGenerator(n, size, z):
 
 # colorings ###################################
 def normalColoring(data, **kwargs):
-  data["colors"] = data["normals"] / 2 + 0.5
+  colors = data["normals"] / 2 + 0.5
+  mat_id = len(data["materials"])
+  for v in colors:
+    newMaterial(data,v[0],v[1],v[2])
+    mat_id += 1
+    data["mat_ids"].append(mat_id)
+
   return data
 
 
@@ -364,22 +371,44 @@ def positionalColoring(data, **kwargs):
     if (np.max(data["vertices"], axis=0) - np.min(data["vertices"], axis=0))[2] != 0
     else data["vertices"][:, :3]
   )
-  data["colors"] = (vertices - np.min(vertices, axis=0)) / (
+  colors = (vertices - np.min(vertices, axis=0)) / (
     np.max(vertices, axis=0) - np.min(vertices, axis=0)
   )
+
+  mat_id = len(data["materials"])
+  for v in colors:
+    newMaterial(data,v[0],v[1],v[2])
+    mat_id += 1
+    data["mat_ids"].append(mat_id)
 
   return data
 
 
 def moduloColoring(data, **kwargs):
-  data["colors"] = data["vertices"] * 500 % 1000 / 1000
+  colors = data["vertices"] * 500 % 1000 / 1000  
+  mat_id = len(data["materials"])
+  for v in colors:
+    newMaterial(data,v[0],v[1],v[2])
+    mat_id += 1
+    data["mat_ids"].append(mat_id)
 
 
 def hexColoring(data, hexa=0xFF69FF, **kwargs):
-  red = float(((hexa & 0xFF0000) >> 16) / 0xFF)
+  red   = float(((hexa & 0xFF0000) >> 16) / 0xFF)
   green = float(((hexa & 0x00FF00) >> 8) / 0xFF)
-  blue = float(((hexa & 0x0000FF) >> 0) / 0xFF)
-  data["colors"] = np.full_like(data["vertices"], [red, green, blue])
+  blue  = float(((hexa & 0x0000FF) >> 0) / 0xFF)
+  newMaterial(data,red,green,blue)
+  mat_id = len(data["materials"])
+  data["mat_ids"] = [mat_id for _ in range(len(data["vertices"]))]
+
+def newMaterial(data,r,g,b):
+  material = {
+    "Ka": [1.0,1.0,1.0],
+    "Kd": [r, g, b],
+    "Ks": [1.0,1.0,1.0],
+    "Ns": 1.0,
+  }
+  data["materials"].append(material)
 
 
 def chooseColoring(mode, **kwargs):

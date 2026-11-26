@@ -19,6 +19,6 @@ def parseFile(path):
       logger.error('extension "%s" not recognized', ext)
       exit(1)
 
-  if data["colors"] is None and data["uvs"] is None:
-    tools.normalColoring(data)
+  # if data["colors"] is None and data["uvs"] is None:
+  #   tools.normalColoring(data)
   return data
