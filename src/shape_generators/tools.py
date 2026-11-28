@@ -8,13 +8,13 @@ logger = logging.getLogger(__name__)
 
 def dataStructure():
   return {
-    "vertices": [],  # : np.array((n, 3))
-    "indices": [],  # (optional): np.array((n)) if ommited, will be picking k-tuples from the vertices array where k is the size of primitive (eg 3 for triangles)
-    "uvs": [],      # : np.array((n, 2)) each component must be in [0, 1]
-    "mat_ids": [],
+    "vertices" : [],  # : np.array((n, 3))
+    "indices"  : [],  # (optional): np.array((n)) if ommited, will be picking k-tuples from the vertices array where k is the size of primitive (eg 3 for triangles)
+    "uvs"      : [],  # : np.array((n, 2)) each component must be in [0, 1]
+    "mat_ids"  : [],
     # "colors": [],  # : np.array((n, 3)) each component must be in [0, 1]
-    "normals": [],  # : np.array((n, 3))
-    "gl_mode": GL.GL_TRIANGLES,  # : GL mode, indicating the rendering mode (eg: GL\_TRIANGLES, GL\_TRIANGL_STRIP, ...)
+    "normals"  : [],  # : np.array((n, 3))
+    "gl_mode"  : GL.GL_TRIANGLES,  # : GL mode, indicating the rendering mode (eg: GL\_TRIANGLES, GL\_TRIANGL_STRIP, ...)
     "materials": [], 
   }
 
@@ -37,7 +37,7 @@ def dataToNumpyArray(data):
   if not isinstance(data["uvs"], np.ndarray):
     data["uvs"] = np.array(data["uvs"], dtype=np.float32) if data["uvs"] else None
   if not isinstance(data["mat_ids"], np.ndarray):
-    data["indices"] = np.array(data["mat_ids"], dtype=np.uint32)
+    data["mat_ids"] = np.array(data["mat_ids"], dtype=np.uint32)
   if not isinstance(data["normals"], np.ndarray):
     data["normals"] = np.array(data["normals"], dtype=np.float32)
 
@@ -431,7 +431,7 @@ def vertexNeighborNormals(data):
   indices = data["indices"]
   vertices = data["vertices"]
   total = len(indices)
-  logger.debug("Computing mesh normals")
+  logger.debug(f"Computing {total} vertex normals")
 
   def fastCross(c, d):
     e = np.zeros_like(c)
@@ -439,10 +439,9 @@ def vertexNeighborNormals(data):
     e[1] = c[2] * d[0] - c[0] * d[2]
     e[2] = c[0] * d[1] - c[1] * d[0]
     return e
-
+  onePercent = total//100
   for i in range(0, total, 3):
-    if i % 10000 == 0:
-      print(f"\tDid {i}/{total} normal calculations", end="\r")
+    if i % onePercent == 0 : print(f"  {i}/{total}", end="\r")
     v0, v1, v2 = indices[i], indices[i + 1], indices[i + 2]
     v00, v11, v22 = vertices[v0], vertices[v1], vertices[v2]
     d0 = v11 - v00
@@ -452,8 +451,8 @@ def vertexNeighborNormals(data):
     normals[v0] += fastCross(d0, -d2)
     normals[v1] += fastCross(d1, -d0)
     normals[v2] += fastCross(d2, -d1)
-
-  print(f"\tDid {total}/{total} normal calculations")
+  print()
+  
   logger.debug("Normalizing normals")
   normals = normals / np.linalg.norm(normals, axis=1)[:, np.newaxis]
   logger.debug("Done normals")

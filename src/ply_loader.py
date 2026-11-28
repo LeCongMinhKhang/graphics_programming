@@ -1,5 +1,5 @@
-# ascii parser written by hand, binary one by Claude free version
-
+# from OpenGL import GL
+# import numpy as np
 from pathlib import Path
 import numpy as np
 import logging
@@ -8,53 +8,17 @@ from src.shape_generators import tools
 
 logger = logging.getLogger(__name__)
 
+# Remark: maybe it is needed to check for each property name to ensure the correct order
+#  For now we assume vertex: x y z r g b nx ny nz
+
 VERTEX_POS_NAMES = ["x", "y", "z"]
 VERTEX_COL_NAMES = ["red", "green", "blue"]
 VERTEX_NOR_NAMES = ["nx", "ny", "nz"]
 VERTEX_TEX_NAMES = ["u", "v"]
+VERTEX_NAMES = VERTEX_POS_NAMES + VERTEX_COL_NAMES + VERTEX_NOR_NAMES + VERTEX_TEX_NAMES
+PROPERTY_NAMES = VERTEX_NAMES + ["vertex_indices"]
 
-# PLY type name -> numpy type code (legacy and modern names)
-TYPE_MAP = {
-  "char": "i1",
-  "int8": "i1",
-  "uchar": "u1",
-  "uint8": "u1",
-  "short": "i2",
-  "int16": "i2",
-  "ushort": "u2",
-  "uint16": "u2",
-  "int": "i4",
-  "int32": "i4",
-  "uint": "u4",
-  "uint32": "u4",
-  "float": "f4",
-  "float32": "f4",
-  "double": "f8",
-  "float64": "f8",
-}
-
-FORMATS = {"ascii": None, "binary_little_endian": "<", "binary_big_endian": ">"}
-
-# alternative property names
-ALIASES = {
-  "r": "red",
-  "g": "green",
-  "b": "blue",
-  "diffuse_red": "red",
-  "diffuse_green": "green",
-  "diffuse_blue": "blue",
-  "s": "u",
-  "t": "v",
-  "texture_u": "u",
-  "texture_v": "v",
-  "texture_s": "u",
-  "texture_t": "v",
-  "vertex_index": "vertex_indices",
-}
-
-
-class PlyError(ValueError):
-  pass
+TYPES = ["char", "uchar", "short", "ushort", "int", "uint", "float", "double"]
 
 
 def inter(it1, it2):
@@ -78,244 +42,181 @@ def unroll_triangle_fan(indices):
 
 def parse_header(lines):
   # [
-  #   {"field": "format", "format": ..., "version": ...},
-  #   {"field": <element name>, "number": n, "entries": [(name, dtype) | (name, ("list", count_dtype, item_dtype))]},
+  #   {"format", "ascii"/"binary_little_endian"/"binary_big_endian", version number},
   # ]
   file_layout = []
   current_field = None  # remember the current field (a member of file_layout) to add properties
 
-  try:
-    line_arr = next(lines).split()
-    if line_arr != ["ply"]:
-      raise PlyError("invalid header first line: not a ply file")
-    line_arr = next(lines).split()
+  line_arr = (" ".join(next(lines).strip().split())).split(" ")
+  if line_arr[0] != "ply" or len(line_arr) != 1:
+    logger.error("invalid header first line: not a ply file")
+    exit(1)
+  line_arr = (" ".join(next(lines).strip().split())).split(" ")
 
-    while not line_arr or line_arr[0] != "end_header":
-      keyword = line_arr[0] if line_arr else None
-      match keyword:
-        case None:  # empty line
-          pass
+  while lines is not None and line_arr[0] != "end_header":
+    match line_arr[0]:
+      case "format":
+        if len(line_arr) != 3:
+          logger.error("format line should be of length 3, not %d", len(line_arr))
+          exit(1)
+        file_format = line_arr[1]
+        if file_format not in ("ascii", "binary_little_endian", "binary_big_endian"):
+          logger.error(
+            'unknown format option %s (valid are "ascii", "binary_little_endian", "binary_big_endian")',
+            file_format,
+          )
+          exit(1)
+        file_layout.append(
+          {"field": "format", "format": file_format, "version": float(line_arr[2])}
+        )
 
-        case "format":
-          if len(line_arr) != 3:
-            raise PlyError(f"format line should be of length 3, not {len(line_arr)}")
-          file_format = line_arr[1]
-          if file_format not in FORMATS:
-            raise PlyError(
-              f'unknown format option "{file_format}" '
-              '(valid are "ascii", "binary_little_endian", "binary_big_endian")'
-            )
-          try:
-            version = float(line_arr[2])
-          except ValueError:
-            raise PlyError(f'invalid version "{line_arr[2]}"') from None
-          file_layout.append({"field": "format", "format": file_format, "version": version})
+      case "comment":
+        pass
 
-        case "comment" | "obj_info":
-          pass
+      case "element":
+        if len(line_arr) != 3:
+          logger.error("element line should be of length 3, not %d", len(line_arr))
+          exit(1)
+        match line_arr[1]:
+          case "vertex":
+            file_layout.append({"field": "vertex", "number": int(line_arr[2]), "entries": []})
+            current_field = file_layout[-1]
+          case "face":
+            file_layout.append({"field": "face", "number": int(line_arr[2]), "entries": []})
+            current_field = file_layout[-1]
+          case _:
+            logger.error('keyword "%s" not recognized"', line_arr[0])
+            exit(1)
 
-        case "element":
-          if len(line_arr) != 3:
-            raise PlyError(f"element line should be of length 3, not {len(line_arr)}")
-          try:
-            number = int(line_arr[2])
-          except ValueError:
-            raise PlyError(f'invalid element count "{line_arr[2]}"') from None
-          # any element is accepted; the ones we don't use are parsed and discarded
-          file_layout.append({"field": line_arr[1], "number": number, "entries": []})
-          current_field = file_layout[-1]
-
-        case "property":
-          if current_field is None:
-            raise PlyError("property line without a corresponding element")
-          if len(line_arr) < 2:
-            raise PlyError(f"property line should be of length 3 or 5, not {len(line_arr)}")
-          use_aliases = current_field["field"] in ("vertex", "face")
-
-          if line_arr[1] == "list":
-            if len(line_arr) != 5:
-              raise PlyError(f"property list line should be of length 5, not {len(line_arr)}")
-            if line_arr[2] not in TYPE_MAP:
-              raise PlyError(f'unknown list type "{line_arr[2]}"')
-            if line_arr[3] not in TYPE_MAP:
-              raise PlyError(f'unknown list type "{line_arr[3]}"')
-            name = line_arr[4]
-            if use_aliases:
-              name = ALIASES.get(name, name)
-            current_field["entries"].append(
-              (name, ("list", TYPE_MAP[line_arr[2]], TYPE_MAP[line_arr[3]]))
-            )
-          elif line_arr[1] in TYPE_MAP:
+      case "property":
+        if current_field is None:
+          logger.error("property line without a corresponding element")
+          exit(1)
+        if len(line_arr) < 2:
+          logger.error("property line should be of length 2, not %d", len(line_arr))
+          exit(1)
+        match line_arr[1]:
+          case "char" | "uchar" | "short" | "ushort" | "int" | "uint" | "float" | "double":
             if len(line_arr) != 3:
-              raise PlyError(f"property line should be of length 3, not {len(line_arr)}")
-            name = line_arr[2]
-            if use_aliases:
-              name = ALIASES.get(name, name)
-            current_field["entries"].append((name, TYPE_MAP[line_arr[1]]))
-          else:
-            raise PlyError(f'unknown property type "{line_arr[1]}"')
+              logger.error("property list line should be of length 3, not %d", len(line_arr))
+              exit(1)
+            if line_arr[2] not in PROPERTY_NAMES:
+              logger.error('unknown property name "%s"', line_arr[2])
+              exit(1)
+            current_field["entries"].append((line_arr[2], line_arr[1]))
+          case "list":
+            if len(line_arr) != 5:
+              logger.error("property list line should be of length 5, not %d", len(line_arr))
+              exit(1)
+            if line_arr[2] not in TYPES:
+              logger.error('unknown list type "%d"', line_arr[2])
+              exit(1)
+            if line_arr[3] not in TYPES:
+              logger.error('unknown list type "%d"', line_arr[3])
+              exit(1)
+            if line_arr[4] not in PROPERTY_NAMES:
+              logger.error('unknown property name "%s"', line_arr[4])
+              exit(1)
+            current_field["entries"].append((line_arr[4], (line_arr[1], line_arr[2], line_arr[3])))
 
-        case _:
-          raise PlyError(f'keyword "{keyword}" not recognized')
+          case _:
+            logger.error('keyword "%s" not recognized"', line_arr[2])
+            exit(1)
 
-      line_arr = next(lines).split()
-  except StopIteration:
-    raise PlyError("no end_header found") from None
+      case _:
+        logger.error('keyword "%s" not recognized"', line_arr[0])
+        exit(1)
+    line_arr = (" ".join(next(lines).strip().split())).split(" ")
 
   return file_layout
 
 
-def make_reader(file_format, body):
-  """Returns read(dtype) -> python number, consuming the body sequentially."""
-  endian = FORMATS[file_format]
-  pos = 0
-
-  if endian is None:  # ascii: whitespace separated token stream, line breaks don't matter
-    tokens = body.decode("ascii", errors="replace").split()
-
-    def read(dtype):
-      nonlocal pos
-      try:
-        tok = tokens[pos]
-        pos += 1
-        return int(float(tok)) if dtype[0] in "iu" else float(tok)
-      except IndexError:
-        raise PlyError("truncated ascii data") from None
-      except ValueError:
-        raise PlyError(f'malformed ascii value "{tok}"') from None
-
-  else:
-
-    def read(dtype):
-      nonlocal pos
-      dt = np.dtype(endian + dtype)
-      end = pos + dt.itemsize
-      if end > len(body):
-        raise PlyError("truncated binary data")
-      value = np.frombuffer(body, dt, 1, pos)[0].item()
-      pos = end
-      return value
-
-  return read
-
-
-def parse_body(body, header, data):
+def parse_body(lines, header, data):
   if len(header) < 1:
-    raise PlyError("no content in header structure")
+    logger.error("no content in header structure")
+    exit(1)
   if header[0]["field"] != "format":
-    raise PlyError(
-      f'first entry in header structure should be the format, not "{header[0]["field"]}"'
+    logger.error(
+      'first entry in header structure should be the format, not "%s"', header[0]["field"]
     )
+    exit(1)
+  file_format = header[0]["format"]
+  if file_format == "ascii":  # ascii data
+    for field in header[1:]:
+      n = field["number"]
+      entries = field["entries"]
+      field_name = field["field"]
 
-  read = make_reader(header[0]["format"], body)
-  n_vertices = 0
+      if field_name == "vertex":
+        names = [name for name, _ in field["entries"]]
+        if inter(names, VERTEX_POS_NAMES):
+          data["vertices"] = np.zeros((n, 3), dtype=np.float32)
+        if inter(names, VERTEX_COL_NAMES):
+          data["colors"] = np.zeros((n, 3), dtype=np.float32)
+        if inter(names, VERTEX_NOR_NAMES):
+          data["normals"] = np.zeros((n, 3), dtype=np.float32)
+        if inter(names, VERTEX_TEX_NAMES):
+          data["uvs"] = np.zeros((n, 2), dtype=np.float32)
+      # cannot initialize indices array as we may have lists of different sizes
 
-  for field in header[1:]:
-    n = field["number"]
-    entries = field["entries"]
-    field_name = field["field"]
-    types = dict(entries)
+      for i in range(n):
+        line_arr = (" ".join(next(lines).strip().split())).split(" ")
+        for j, (name, dtype) in enumerate(entries):
+          match name:
+            case "vertex_indices":
+              k = int(line_arr[0])
+              if len(line_arr) != k + 1:
+                logger.error("%s line should be of length %d, not %d", name, k, len(line_arr))
+                exit(1)
+              if k > 3:
+                data["indices"] += unroll_triangle_fan([int(el) for el in line_arr[1:]])
+              else:
+                data["indices"] += [int(el) for el in line_arr[1:]]
+            case "x":
+              data["vertices"][i][0] = float(line_arr[j])
+            case "y":
+              data["vertices"][i][1] = float(line_arr[j])
+            case "z":
+              data["vertices"][i][2] = float(line_arr[j])
+            case "red":
+              data["colors"][i][0] = float(line_arr[j])
+            case "green":
+              data["colors"][i][1] = float(line_arr[j])
+            case "blue":
+              data["colors"][i][0] = float(line_arr[j])
+            case "nx":
+              data["normals"][i][0] = float(line_arr[j])
+            case "ny":
+              data["normals"][i][1] = float(line_arr[j])
+            case "nz":
+              data["normals"][i][2] = float(line_arr[j])
+            case "u":
+              data["uvs"][i][0] = float(line_arr[j])
+            case "v":
+              data["uvs"][i][1] = float(line_arr[j])
+            case _:
+              logger.error('unknown name "%s"', name)
+              exit(1)
 
-    if field_name == "vertex":
-      n_vertices = n
-      names = [name for name, _ in entries]
-      if inter(names, VERTEX_POS_NAMES):
-        data["vertices"] = np.zeros((n, 3), dtype=np.float32)
-      if inter(names, VERTEX_COL_NAMES):
-        data["colors"] = np.zeros((n, 3), dtype=np.float32)
-      if inter(names, VERTEX_NOR_NAMES):
-        data["normals"] = np.zeros((n, 3), dtype=np.float32)
-      if inter(names, VERTEX_TEX_NAMES):
-        data["uvs"] = np.zeros((n, 2), dtype=np.float32)
-    # cannot initialize indices array as we may have lists of different sizes
-
-    skipped = 0
-    for i in range(n):
-      for name, dtype in entries:
-        # read the value (scalar or list) so the stream always stays in sync
-        if isinstance(dtype, tuple):
-          _, count_dtype, item_dtype = dtype
-          k = read(count_dtype)
-          value = [read(item_dtype) for _ in range(k)]
-        else:
-          value = read(dtype)
-
-        if field_name == "face":
-          if name == "vertex_indices":
-            k = len(value)
-            if k < 3:
-              skipped += 1
-            elif k > 3:
-              data["indices"] += unroll_triangle_fan(value)
-            else:
-              data["indices"] += value
-          continue
-
-        if field_name != "vertex":
-          continue
-
-        match name:
-          case "x":
-            data["vertices"][i][0] = value
-          case "y":
-            data["vertices"][i][1] = value
-          case "z":
-            data["vertices"][i][2] = value
-          case "red" | "green" | "blue":
-            if types[name][0] in "iu":  # integer colors (uchar 0..255) -> 0..1
-              value = value / np.iinfo(np.dtype(types[name])).max
-            data["colors"][i][VERTEX_COL_NAMES.index(name)] = value
-          case "nx":
-            data["normals"][i][0] = value
-          case "ny":
-            data["normals"][i][1] = value
-          case "nz":
-            data["normals"][i][2] = value
-          case "u":
-            data["uvs"][i][0] = value
-          case "v":
-            data["uvs"][i][1] = value
-          case _:
-            pass  # unknown vertex property (alpha, quality, ...): read and ignored
-
-    if skipped:
-      logger.warning("skipped %d degenerate faces (< 3 vertices)", skipped)
-
-  if n_vertices and len(data["indices"]) > 0:
-    if min(data["indices"]) < 0 or max(data["indices"]) >= n_vertices:
-      raise PlyError("face index out of range")
+  else:  # binary data
+    pass
 
   return data
 
 
 def parse(path):
-  logger.debug('parsing "%s" file', path)
   data = tools.dataStructure()
 
   file_path = Path(path)
-  if not file_path.exists():
-    logger.error("file %s does not exist", path)
-    return data
+  if file_path.exists():
+    file = file_path.read_text()
 
-  raw = file_path.read_bytes()  # bytes, so binary files work
-  # the header is ascii; the body starts right after the newline following end_header
-  idx = raw.find(b"\nend_header")
-  if idx < 0:
-    raise PlyError("no end_header found")
-  nl = raw.find(b"\n", idx + 1)
-  if nl < 0:
-    raise PlyError("end_header is not terminated by a newline")
-
-  lines = iter(raw[:nl].decode("ascii", errors="replace").split("\n"))
-  header = parse_header(lines)
-  parse_body(raw[nl + 1 :], header, data)
-  logger.debug("parsing finished")
-
-  tools.dataToNumpyArray(data)
-  if data["normals"].size == 0:
-    tools.vertexNeighborNormals(data)
-  tools.dataToNumpyArray(data)
-
+    lines = iter(file.split("\n"))
+    header = parse_header(lines)
+    parse_body(lines, header, data)
+    tools.dataToNumpyArray(data)
+    tools.vertexNeighborNormals(data) if data["normals"].size == 0 else None
+    tools.dataToNumpyArray(data)
   return data
 
 
