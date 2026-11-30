@@ -423,10 +423,23 @@ def chooseColoring(mode, **kwargs):
       return hexColoring
     case _:
       return positionalColoring
-
-
+import time
+probe = {}
+def probe_(id):
+  global probe
+  probe[id] = probe.get(id,0.0) - time.perf_counter()
+def _probe(id):
+  global probe
+  probe[id] = probe.get(id,0.0) + time.perf_counter()
+def resetProbe(id = None):
+  global probe
+  if id is None:
+    probe = {}
+  else:
+    probe.pop(id,None)
 # vertex normals ###################################
 def vertexNeighborNormals(data):
+  resetProbe()
   normals = np.zeros_like(data["vertices"])
   indices = data["indices"]
   vertices = data["vertices"]
@@ -439,22 +452,27 @@ def vertexNeighborNormals(data):
     e[1] = c[2] * d[0] - c[0] * d[2]
     e[2] = c[0] * d[1] - c[1] * d[0]
     return e
-  onePercent = total//100
+  onePercent = max(total//100, 10_000)
   for i in range(0, total, 3):
     if i % onePercent == 0 : print(f"  {i}/{total}", end="\r")
+    # probe_("uncross")
     v0, v1, v2 = indices[i], indices[i + 1], indices[i + 2]
     v00, v11, v22 = vertices[v0], vertices[v1], vertices[v2]
     d0 = v11 - v00
-    d1 = v22 - v11
-    d2 = v00 - v22
+    d1 = v22 - v00
+    # _probe("uncross")
 
-    normals[v0] += fastCross(d0, -d2)
-    normals[v1] += fastCross(d1, -d0)
-    normals[v2] += fastCross(d2, -d1)
+    # probe_("cross")
+    no = fastCross(d0, d1)
+    no = no / np.linalg.norm(no)
+    normals[v0] += no
+    normals[v1] += no
+    normals[v2] += no
+    # _probe("cross")
   print()
   
   logger.debug("Normalizing normals")
   normals = normals / np.linalg.norm(normals, axis=1)[:, np.newaxis]
   logger.debug("Done normals")
-
+  # print(f"normal time: {probe["uncross"]:.10} {probe["cross"]:.10}")
   data["normals"] = normals

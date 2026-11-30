@@ -329,7 +329,7 @@ All shape generators and `.ply`/`.obj`/`.mtl` files parsing outputs are converte
 The parsing of `.obj` files is implemented in the `src/obj_loader.py` file.
 
 From the wiki, we can see that `.obj` files are text files with the syntax:
-```md
+#figure(```md
 <fieldtype> <field1> <field2> <etc..>
 v 0.123 0.234 0.345 1.0
 ...
@@ -344,7 +344,9 @@ f 3/1 4/2 5/3
 f 6/4/1 3/5/3 7/6/5
 f 7//1 8//2 9//3
 f ...
-```
+```,
+  caption: [Section of Wikipedia's obj file example https://en.wikipedia.org/wiki/Wavefront_.obj_file]
+)
 Things to note of is that this files contains `vertices`, `uvs`, `normals` with fields starting with `v`, `vt`, `vn`. Also `f` fields denotes `indices`, in the format of having multiple `v/vt/vn` field per vertex index that is in a face, with the indices being 1-indexed.
 Colors are parsed from the `.mtl` files that denotes what material will be applied the next group of faces have. A limitation is that the materials are not applied, only the textures (the materials have to be defined manually).
 The parsing goes as follows:
@@ -366,6 +368,63 @@ The program then proceeds to read the body token by token thanks to the informat
 
 All the colled data is aggregated in the structure defined in @data_format and returned.
 
+`.ply` file parsing is implemented in the `src/ply_interpreter.py` file.
+
+From this blog post https://paulbourke.net/dataformats/ply/, we can see that `.ply` files are significantly more complex to parse,comprizing of 2 sections `header` and `body`:
+#figure(
+  ```md
+ply
+format ascii 1.0
+comment Mars model by Paul Bourke
+element vertex 259200
+property float x
+property float y
+property float z
+element face 516960
+property list uchar int vertex_indices
+end_header
+15081.5 -3.45644e+06 65.8061
+15081 -3.45659e+06 197.422
+15078.2 -3.45648e+06 329.009
+15075.4 -3.45663e+06 460.597
+15071.2 -3.4567e+06 592.148
+15065.6 -3.45674e+06 723.653
+15059.9 -3.457e+06 855.16
+15050.7 -3.45674e+06 986.473
+
+     lots of vertices follow
+
+14541.2 3.33642e+06 -698.464
+14547.7 3.33663e+06 -571.58
+14551.5 3.33649e+06 -444.589
+14552.7 3.336e+06 -317.541
+14556.9 3.33645e+06 -190.56
+14558.7 3.33661e+06 -63.5247
+3 0 721 1
+3 721 0 720
+3 1 722 2
+3 722 1 721
+3 2 723 3
+3 723 2 722
+
+     lots of triangular facets follow
+
+```,
+  caption: [Example ascii ply file https://paulbourke.net/dataformats/ply/example1.ply]
+)
+The header section denotes that this is a `ply` file, encoding format (`ascii`), elements (`vertex`, `face`) and element properties (`property ...`). What makes `.ply` files more complex is that the elements and element properties are less defined structure of a standard data storage structure, and more of a named object that relies on whatever software that read or writes it to give it meaning. This shows up in `.ply` files that contains more elements and properties like `multi_texture_vertex`, `multi_texture_face`, `tx`, `u`, `v`, `tn`, etc.
+
+For this reason, our software will only really focus on the following elements and their accompanying properties that matches up nicely with the data structure used through out the program:
+- vertex:  x, y, z, nx, ny, nz, s, t, red, green, blue, alpha, 
+- face: vertex_indices
+
+Each elements groups are defined with a count, and each property are defied with a type with varying byte size. This is important for if the body is encoded as contiguous binary block, you are able to parse each element separately. 
+Each vertex's declaration is a collection of numbers corresponding to the fields defined in the header, filling in default values if fields are missing. Where as face declaration starts with a `count` tracking how many vertex makes up this face, and the numbers following it are the vertex indices.
+
+We have chosen to parse by reading in a number of bytes at a time, depending on the field type, from the file and decode as ascii when it is necessary. This means the speed of parsing is slow but consistently grows at the total number of fields times the number of elements that makes use of those fields.
+We know of a method from `numpy` that allows you to read from a bytes buffer as an array that runs at almost constant time when parsing vertex due to the consistent sizing per vertex declaration, but has a similar speed when parsing faces due to a varying number of vertex per face
+
+The output is the same data structure as in `.obj` parsing
 === 2D shapes
 ==== `ngonGenerator` helper function
 Generating circles comes up a few times in some of the 2D and 3D shapes generation methods, thus a helper function like `ngonGenerator` is very convenient.

@@ -91,18 +91,18 @@ def _parseVertex(
     
 def _parseFace(
   data,
-  vid,
+  vertex_indices,
   **kwargs
 ):
-  if len(vid) < 3:
-    _invalid("face corner count",len(vid),">= 3")
-  if len(vid) > 3:
-    vid = _unroll_triangle_fan(vid)
-  data["indices"] += vid
+  if len(vertex_indices) < 3:
+    _invalid("face corner count",len(vertex_indices),">= 3")
+  if len(vertex_indices) > 3:
+    vertex_indices = _unroll_triangle_fan(vertex_indices)
+  data["indices"] += vertex_indices
   
 def _elementVertex(data, hasNormal, hasUv, body, lazyParsing, count):
   logger.debug(f"Parsing {count} vertex elements")
-  onePercent = count//100
+  onePercent = max(count//100, 10_000)
   for i in range(count):
     if i % onePercent == 0 : print(f"  {i}/{count}", end="\r")
     properties = lazyParsing(body=body)
@@ -112,11 +112,20 @@ def _elementVertex(data, hasNormal, hasUv, body, lazyParsing, count):
 
 def _elementFace(data, hasNormal, hasUv, body, lazyParsing, count):
   logger.debug(f"Parsing {count} face elements")
-  onePercent = count//100
+  onePercent = max(count//100, 10_000)
   for i in range(count):
     if i % onePercent == 0 : print(f"  {i}/{count}", end="\r")
     properties = lazyParsing(body=body)
     _parseFace(data,**properties)
+  print()
+  return hasNormal, hasUv
+
+def _elementBase(data, hasNormal, hasUv, body, lazyParsing, count, name):
+  logger.debug(f"Ignoring {count} element {name}")
+  onePercent = max(count//100, 10_000)
+  for i in range(count):
+    if i % onePercent == 0 : print(f"  {i}/{count}", end="\r")
+    lazyParsing(body=body)
   print()
   return hasNormal, hasUv
 
@@ -127,10 +136,8 @@ def _asciiParse(dtype,body):
     if not byte:
       break
     if byte in (b" ", b"\t", b"\n", b"\r", b"\v", b"\f",):
-      if not buff:
-        continue  
-      else:
-        break
+      if not buff: continue  
+      else: break
     buff.extend(byte)
   string = buff.decode("utf-8")
   match dtype:
@@ -142,14 +149,14 @@ def _asciiParse(dtype,body):
       _invalid("type",a,"https://paulbourke.net/dataformats/ply/")
 
 parseConfigurations = { # Yeah yeah "oh theres a python function that does that" and all
-  "char"   : (1, lambda val, boi, **k: int.from_bytes(val,byteorder=boi,signed=True )),
-  "uchar"  : (1, lambda val, boi, **k: int.from_bytes(val,byteorder=boi,signed=False)),
-  "short"  : (2, lambda val, boi, **k: int.from_bytes(val,byteorder=boi,signed=True )),
-  "ushort" : (2, lambda val, boi, **k: int.from_bytes(val,byteorder=boi,signed=False)),
-  "int"    : (4, lambda val, boi, **k: int.from_bytes(val,byteorder=boi,signed=True )),
-  "uint"   : (4, lambda val, boi, **k: int.from_bytes(val,byteorder=boi,signed=False)),
-  "float"  : (4, lambda val, bof, **k: struct.unpack(bof,val)[0]),
-  "double" : (8, lambda val, bof, **k: struct.unpack(bof,val)[0]),
+  "char"   : (1, lambda val, boi, bof: int.from_bytes(val,byteorder=boi,signed=True )),
+  "uchar"  : (1, lambda val, boi, bof: int.from_bytes(val,byteorder=boi,signed=False)),
+  "short"  : (2, lambda val, boi, bof: int.from_bytes(val,byteorder=boi,signed=True )),
+  "ushort" : (2, lambda val, boi, bof: int.from_bytes(val,byteorder=boi,signed=False)),
+  "int"    : (4, lambda val, boi, bof: int.from_bytes(val,byteorder=boi,signed=True )),
+  "uint"   : (4, lambda val, boi, bof: int.from_bytes(val,byteorder=boi,signed=False)),
+  "float"  : (4, lambda val, boi, bof: struct.unpack(bof,val)[0]),
+  "double" : (8, lambda val, boi, bof: struct.unpack(bof,val)[0]),
   #           ^ = size (bytes)
   #              ^------------------------------------------------------------------^ = the "python function that does that"
 }
@@ -207,16 +214,20 @@ def _parse_header(f):
     match line:
       case ["property", dtype, name]:
         lazyParsing = lambda body,inner=lazyParsing,dt = dtype, n = name, **kwargs:\
-          inner(body, **{n: parser(dt,body)},**kwargs) if inner is not None else kwargs
+          inner(body, **{n: parser(dt,body)},**kwargs)
       case ["property", "list", ctype, dtype, name]:
-        parseIndices = lambda body, dt, count: {"vid": [parser(dt,body) for _ in range(count)]}
-        lazyParsing = lambda body,inner=parseIndices,dt = dtype,ct = ctype, **kwargs:\
-          inner(body, dt, count = parser(ct,body))
+        parseIndices = lambda body,inner=lazyParsing,dt = dtype, n = name, count = 0,**kwargs:\
+          inner(body, **{n: [parser(dt,body) for _ in range(count)]},**kwargs)
+        lazyParsing = lambda body,inner=parseIndices,ct = ctype, **kwargs:\
+          inner(body, count = parser(ct,body),**kwargs)
       case ["element","vertex",count]:
         file_layout.append(lambda data, hasNormal, hasUv, body, lp=lazyParsing, c=int(count): _elementVertex(data, hasNormal, hasUv, body, lp, c))
         lazyParsing = lambda body, **kwargs: kwargs
       case ["element","face",count]:
         file_layout.append(lambda data, hasNormal, hasUv, body, lp=lazyParsing, c=int(count): _elementFace(data, hasNormal, hasUv, body, lp, c))
+        lazyParsing = lambda body, **kwargs: kwargs
+      case ["element",name,count]:
+        file_layout.append(lambda data, hasNormal, hasUv, body, lp=lazyParsing, c=int(count), n = name: _elementBase(data, hasNormal, hasUv, body, lp, c, n))
         lazyParsing = lambda body, **kwargs: kwargs
   file_layout.reverse()
   return file_layout
@@ -248,7 +259,7 @@ def parse(path):
   return data
 
 if __name__ == "__main__":
-  path = "inputs/ply/Goat skull.ply"
+  path = "inputs/ply/Patchwork chair.ply"
   data = parse(path)
   print(
     len(data["vertices" ]),
