@@ -168,7 +168,7 @@ def scenes(gl_app: AppOgl):
       obj_f = lambda: uv_sphere.generate(color="hex", hexa=0xFF0000)
       coreId, _ = self.add_object("atomCore", data_f=obj_f)
       self.update_object(
-        coreId, model_matrix=transform.identity(), program_name=self.program_name, material="gold"
+        coreId, model_matrix=transform.identity(), program_name=self.program_name, materials="gold"
       )
 
       for i in range(len(configuration)):
@@ -184,7 +184,7 @@ def scenes(gl_app: AppOgl):
           layerId,
           model_matrix=transform.identity(),
           program_name=self.program_name,
-          material="rubber",
+          materials="rubber",
         )
         template = simple_ngonGenerator(configuration[i], 2 * (1 + i), 0)
 
@@ -195,7 +195,7 @@ def scenes(gl_app: AppOgl):
           self.update_object(
             electronId,
             model_matrix=transform.translate(template[j][0], template[j][1], 0),
-            material="metal",
+            materials="metal",
             program_name=self.program_name,
           )
 

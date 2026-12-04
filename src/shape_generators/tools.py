@@ -8,15 +8,16 @@ logger = logging.getLogger(__name__)
 
 def dataStructure():
   return {
-    "vertices" : [],  # : np.array((n, 3))
-    "indices"  : [],  # (optional): np.array((n)) if ommited, will be picking k-tuples from the vertices array where k is the size of primitive (eg 3 for triangles)
-    "uvs"      : [],  # : np.array((n, 2)) each component must be in [0, 1]
-    "mat_ids"  : [],
-    # "colors": [],  # : np.array((n, 3)) each component must be in [0, 1]
-    "normals"  : [],  # : np.array((n, 3))
-    "gl_mode"  : GL.GL_TRIANGLES,  # : GL mode, indicating the rendering mode (eg: GL\_TRIANGLES, GL\_TRIANGL_STRIP, ...)
-    "materials": [], 
+    "vertices": [],  # : np.array((n, 3))
+    "indices": [],  # (optional): np.array((n)) if ommited, will be picking k-tuples from the vertices array where k is the size of primitive (eg 3 for triangles)
+    "normals": [],  # : np.array((n, 3))
+    "uvs": [],  # : np.array((n, 2)) each component must be in [0, 1]
+    "colors": [],  # : np.array((n, 3)) each component must be in [0, 1]
+    "mat_ids": [],
+    "materials": [],
+    "gl_mode": GL.GL_TRIANGLES,  # : GL mode, indicating the rendering mode (eg: GL\_TRIANGLES, GL\_TRIANGL_STRIP, ...)
   }
+
 
 """
 materials = [
@@ -29,6 +30,7 @@ materials = [
 ]
 """
 
+
 def dataToNumpyArray(data):
   if not isinstance(data["vertices"], np.ndarray):
     data["vertices"] = np.array(data["vertices"], dtype=np.float32)
@@ -40,15 +42,21 @@ def dataToNumpyArray(data):
     data["mat_ids"] = np.array(data["mat_ids"], dtype=np.uint32)
   if not isinstance(data["normals"], np.ndarray):
     data["normals"] = np.array(data["normals"], dtype=np.float32)
+  if not isinstance(data["colors"], np.ndarray):
+    data["colors"] = np.array(data["colors"], dtype=np.float32)
 
   def standardizeMaterial(input):
     return {
-      "Ka": np.array(input["Ka"], dtype=np.float32) ,
-      "Kd": np.array(input["Kd"], dtype=np.float32) ,
-      "Ks": np.array(input["Ks"], dtype=np.float32) ,
-      "Ns": np.float32(input["Ns"])                 ,
+      "Ka": np.array(input["Ka"], dtype=np.float32),
+      "Kd": np.array(input["Kd"], dtype=np.float32),
+      "Ks": np.array(input["Ks"], dtype=np.float32),
+      "Ns": np.float32(input["Ns"]),
     }
-  data["materials"] = [standardizeMaterial(i) for i in data["materials"]]
+
+  if data["materials"] is None or len(data["materials"]) == 0:
+    data["materials"] = None
+  else:
+    data["materials"] = [standardizeMaterial(i) for i in data["materials"]]
 
 
 def quads2triangles(listOfQuads):
@@ -355,13 +363,7 @@ def simple_ngonGenerator(n, size, z):
 
 # colorings ###################################
 def normalColoring(data, **kwargs):
-  colors = data["normals"] / 2 + 0.5
-  mat_id = len(data["materials"])
-  for v in colors:
-    newMaterial(data,v[0],v[1],v[2])
-    mat_id += 1
-    data["mat_ids"].append(mat_id)
-
+  data["colors"] = (data["normals"] / 2 + 0.5).astype(np.float32)
   return data
 
 
@@ -374,41 +376,37 @@ def positionalColoring(data, **kwargs):
   colors = (vertices - np.min(vertices, axis=0)) / (
     np.max(vertices, axis=0) - np.min(vertices, axis=0)
   )
-
-  mat_id = len(data["materials"])
-  for v in colors:
-    newMaterial(data,v[0],v[1],v[2])
-    mat_id += 1
-    data["mat_ids"].append(mat_id)
-
+  print(vertices.shape, colors.shape)
+  data["colors"] = colors
   return data
 
 
 def moduloColoring(data, **kwargs):
-  colors = data["vertices"] * 500 % 1000 / 1000  
-  mat_id = len(data["materials"])
-  for v in colors:
-    newMaterial(data,v[0],v[1],v[2])
-    mat_id += 1
-    data["mat_ids"].append(mat_id)
+  colors = data["vertices"] * 500 % 1000 / 1000
+  data["colors"] = colors
 
 
 def hexColoring(data, hexa=0xFF69FF, **kwargs):
-  red   = float(((hexa & 0xFF0000) >> 16) / 0xFF)
+  red = float(((hexa & 0xFF0000) >> 16) / 0xFF)
   green = float(((hexa & 0x00FF00) >> 8) / 0xFF)
-  blue  = float(((hexa & 0x0000FF) >> 0) / 0xFF)
-  newMaterial(data,red,green,blue)
-  mat_id = len(data["materials"])
-  data["mat_ids"] = [mat_id for _ in range(len(data["vertices"]))]
+  blue = float(((hexa & 0x0000FF) >> 0) / 0xFF)
+  col = [red, green, blue]
+  data["colors"] = [col for _ in range(len(data["vertices"]))]
+  # newMaterial(data, red, green, blue)
+  # data["mat_ids"] = np.full(len(data["vertices"]), len(data["materials"]) - 1, dtype=np.uint32)
 
-def newMaterial(data,r,g,b):
-  material = {
-    "Ka": [1.0,1.0,1.0],
-    "Kd": [r, g, b],
-    "Ks": [1.0,1.0,1.0],
-    "Ns": 1.0,
-  }
-  data["materials"].append(material)
+
+def newMaterial(data, r, g, b):
+  if data.get("materials") is None:
+    data["materials"] = []
+  data["materials"].append(
+    {
+      "Ka": [1.0] * 3,
+      "Kd": [r, g, b],
+      "Ks": [1.0] * 3,
+      "Ns": 1.0,
+    }
+  )
 
 
 def chooseColoring(mode, **kwargs):
@@ -423,20 +421,31 @@ def chooseColoring(mode, **kwargs):
       return hexColoring
     case _:
       return positionalColoring
+
+
 import time
+
 probe = {}
+
+
 def probe_(id):
   global probe
-  probe[id] = probe.get(id,0.0) - time.perf_counter()
+  probe[id] = probe.get(id, 0.0) - time.perf_counter()
+
+
 def _probe(id):
   global probe
-  probe[id] = probe.get(id,0.0) + time.perf_counter()
-def resetProbe(id = None):
+  probe[id] = probe.get(id, 0.0) + time.perf_counter()
+
+
+def resetProbe(id=None):
   global probe
   if id is None:
     probe = {}
   else:
-    probe.pop(id,None)
+    probe.pop(id, None)
+
+
 # vertex normals ###################################
 def vertexNeighborNormals(data):
   resetProbe()
@@ -452,9 +461,11 @@ def vertexNeighborNormals(data):
     e[1] = c[2] * d[0] - c[0] * d[2]
     e[2] = c[0] * d[1] - c[1] * d[0]
     return e
-  onePercent = max(total//100, 10_000)
+
+  onePercent = max(total // 100, 10_000)
   for i in range(0, total, 3):
-    if i % onePercent == 0 : print(f"  {i}/{total}", end="\r")
+    if i % onePercent == 0:
+      print(f"  {i}/{total}", end="\r")
     # probe_("uncross")
     v0, v1, v2 = indices[i], indices[i + 1], indices[i + 2]
     v00, v11, v22 = vertices[v0], vertices[v1], vertices[v2]
@@ -470,7 +481,7 @@ def vertexNeighborNormals(data):
     normals[v2] += no
     # _probe("cross")
   print()
-  
+
   logger.debug("Normalizing normals")
   normals = normals / np.linalg.norm(normals, axis=1)[:, np.newaxis]
   logger.debug("Done normals")

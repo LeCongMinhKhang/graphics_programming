@@ -30,7 +30,7 @@ def scenes(gl_app: AppOgl):
       carbonId,
       model_matrix=transform.identity(),
       program_name=self.program_name,
-      material="shiny",
+      materials="shiny",
     )
 
     # Oxygen1
@@ -40,7 +40,7 @@ def scenes(gl_app: AppOgl):
       oxygen1Id,
       model_matrix=transform.translate(2, 0, 0),
       program_name=self.program_name,
-      material="shiny",
+      materials="shiny",
     )
     # Oxygen2
     oxygen2Id, _ = self.add_object("Oxide", data_f=obj)
@@ -48,7 +48,7 @@ def scenes(gl_app: AppOgl):
       oxygen2Id,
       model_matrix=transform.translate(-2, 0, 0),
       program_name=self.program_name,
-      material="shiny",
+      materials="shiny",
     )
 
     # Bond1
@@ -58,14 +58,14 @@ def scenes(gl_app: AppOgl):
       bond1Id,
       model_matrix=transform.translate(0, 0.15, 0) @ transform.rotate((0, 1, 0), angle=90),
       program_name=self.program_name,
-      material="rubber",
+      materials="rubber",
     )
     bond2Id, _ = self.add_object("Bond", data_f=obj)
     self.update_object(
       bond2Id,
       model_matrix=transform.translate(0, -0.15, 0) @ transform.rotate((0, 1, 0), angle=90),
       program_name=self.program_name,
-      material="rubber",
+      materials="rubber",
     )
 
     # lights
@@ -79,25 +79,25 @@ def scenes(gl_app: AppOgl):
       "Monoxide", data_f=lambda: uv_sphere.generate(color="hex", hexa=0xFF0000)
     )
     self.update_object(
-      oxygenId, model_matrix=transform.identity(), program_name=self.program_name, material="shiny"
+      oxygenId, model_matrix=transform.identity(), program_name=self.program_name, materials="shiny"
     )
 
     # Hidrogen1
     obj = lambda: uv_sphere.generate(color="hex", size=0.75, hexa=0xFFFFFF)
-    oxygen1Id, _ = self.add_object("Dihydrogen", data_f=obj)
+    oxygen1Id, _ = self.add_object("Hydrogen", data_f=obj)
     self.update_object(
       oxygen1Id,
       model_matrix=transform.rotate((0, 1, 0), angle=-37.775) @ transform.translate(2, 0, 0),
       program_name=self.program_name,
-      material="shiny",
+      materials="shiny",
     )
     # Hidrogen2
-    oxygen2Id, _ = self.add_object("Dihydrogen", data_f=obj)
+    oxygen2Id, _ = self.add_object("Hydrogen", data_f=obj)
     self.update_object(
       oxygen2Id,
       model_matrix=transform.rotate((0, 1, 0), angle=37.775) @ transform.translate(-2, 0, 0),
       program_name=self.program_name,
-      material="shiny",
+      materials="shiny",
     )
 
     # Bond1
@@ -109,7 +109,7 @@ def scenes(gl_app: AppOgl):
       @ transform.translate(-1, 0, 0)
       @ transform.rotate((0, 1, 0), angle=90),
       program_name=self.program_name,
-      material="rubber",
+      materials="rubber",
     )
     bond2Id, _ = self.add_object("BondH2o", data_f=obj)
     self.update_object(
@@ -118,7 +118,7 @@ def scenes(gl_app: AppOgl):
       @ transform.translate(1, 0, 0)
       @ transform.rotate((0, 1, 0), angle=90),
       program_name=self.program_name,
-      material="rubber",
+      materials="rubber",
     )
 
     # lights

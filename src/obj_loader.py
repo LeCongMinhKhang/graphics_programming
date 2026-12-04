@@ -32,19 +32,19 @@ def parseMaterials(path):
         case "newmtl":
           currentMat = arr[1]
           materials[currentMat] = {
-            "id": len(materials.keys()) + 1,
+            "id": len(materials.keys()),
             "data": {
-            "Ka": [1.0,1.0,1.0],
-            "Kd": [1.0,1.0,1.0],
-            "Ks": [1.0,1.0,1.0],
-            "Ns": 1,
-            }, 
+              "Ka": [1.0, 1.0, 1.0],
+              "Kd": [1.0, 1.0, 1.0],
+              "Ks": [1.0, 1.0, 1.0],
+              "Ns": 1,
+            },
           }
         case "Ns":
           materials[currentMat]["data"]["Ns"] = float(arr[1])
-        case a if a in ["Ka","Kd","Ks"]:
+        case a if a in ["Ka", "Kd", "Ks"]:
           materials[currentMat]["data"][a] = [float(arr[1]), float(arr[2]), float(arr[3])]
-        case a if a in ["map_Ka","map_Kd","map_Ks"]:
+        case a if a in ["map_Ka", "map_Kd", "map_Ks"]:
           textureFilePath = " ".join(line.strip().split(" ")[1:])
           materials[currentMat]["data"][a] = textureFilePath
         case _:
@@ -85,9 +85,9 @@ def parseFile(path):
   file_path = Path(path)
   if file_path.exists():
     file = file_path.read_text()
-    vNone  = None 
-    vtNone = None 
-    vnNone = None 
+    vNone = None
+    vtNone = None
+    vnNone = None
     materials = {}
     currentMat = None
     for line in file.split("\n"):
@@ -104,7 +104,7 @@ def parseFile(path):
           if vNone is None:
             vNone = [0.0 for i in obj["v"][0]]
         case "vt":
-          obj["vt"].append([float(i) for i in arr[1:3]]+[-1])
+          obj["vt"].append([float(i) for i in arr[1:3]])
           if vtNone is None:
             vtNone = [0.0 for i in obj["vt"][0]]
         case "vn":
@@ -118,13 +118,13 @@ def parseFile(path):
             continue
 
           corners = [faceCorners[0], faceCorners[1], faceCorners[2]]
-          
+
           for i in range(3, len(faceCorners)):
             corners += [faceCorners[0], faceCorners[i - 1], faceCorners[i]]
           for corner in corners:
             # resolve relative indices now, so the hashmap key is unambiguous
             parts = (corner.split("/") + ["", ""])[:3]
-            vi = resolve(parts[0], len(obj["v" ]))
+            vi = resolve(parts[0], len(obj["v"]))
             ti = resolve(parts[1], len(obj["vt"]))
             ni = resolve(parts[2], len(obj["vn"]))
             cacheKey = (vi, ti, ni, currentMat)
@@ -133,7 +133,7 @@ def parseFile(path):
             matterial = materials.get(currentMat, {})
             if index is None:
               data["vertices"].append(obj["v"][vi])
-              data["mat_ids"].append(matterial.get("id",0))
+              data["mat_ids"].append(matterial.get("id", 0))
 
               # scorched earth
               if ti is None or not hasUv:
@@ -158,19 +158,18 @@ def parseFile(path):
   logger.debug("parsing finished")
 
   # Importing the parsed materials to the data  (remember to PREPEND a "Material 0" default fall back material)
-  for i in range(1, len(materials.keys()) + 1):
-    for _ , v in materials:
-      if v["id"] == i: data["materials"].append(v["data"])
+  data["materials"] = [m["data"] for m in materials.values()]
 
   # partial UVs/normals are unusable
   if not hasUv:
     data["uvs"] = []
   tools.dataToNumpyArray(data)
-  
+
   if not hasNormal:
     tools.vertexNeighborNormals(data)
   tools.dataToNumpyArray(data)
   return data
+
 
 def objToFile(obj, filename="object.obj"):
   with open(filename, "w", encoding="utf-8") as file:

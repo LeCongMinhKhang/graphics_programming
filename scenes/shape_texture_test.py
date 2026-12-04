@@ -39,7 +39,6 @@ def scenes(gl_app: AppOgl):
   def make_build_scene(name):
     def build_scene(self):
       self.program_name = "unwrap"
-      self.color_mode = "texture"
 
       self.create_program(
         self.program_name,
@@ -47,15 +46,14 @@ def scenes(gl_app: AppOgl):
         frag_shader="./shaders/interp.frag",
       )
 
-      obj_f = lambda: shapes[name]["gen"]()
+      def obj_f():
+        data = shapes[name]["gen"]()
+        data["materials"] = [{"Kd": shapes[name].get("texture", default_texture)}]
+        data["colors"] = None
+        return data
 
       objId, _ = self.add_object(f"!texture_{name}", data_f=obj_f)
-      self.update_object(
-        objId,
-        program_name=self.program_name,
-        textures={"image": shapes[name].get("texture", default_texture)},
-        color_mode="texture",
-      )
+      self.update_object(objId, program_name=self.program_name)
 
     return build_scene
 

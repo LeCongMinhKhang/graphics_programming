@@ -44,8 +44,8 @@ def generate(
       listOfQuads.append([index(i + 1, j), index(i + 1, j + 1), index(i, j + 1), index(i, j)])
   data["indices"] = tools.quads2triangles(listOfQuads)
   tools.vertexNeighborNormals(data)
-  tools.chooseColoring(color)(data, hexa=hexa)
   uvTexture(data, ringCount=ringCount, vertPerRing=n)
+  tools.chooseColoring(color)(data, hexa=hexa)
   tools.dataToNumpyArray(data)
 
   return data

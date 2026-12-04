@@ -24,37 +24,38 @@ out vec3 frag_normal; // world space
 #define PI 3.14159265358979323846
 #define MAX_LIGHTS 16
 
-// texture
-uniform sampler2D image;
-uniform bool isTextured;
-
 // lights
 uniform Light lights[MAX_LIGHTS];
 uniform int num_lights;
 
-// material
-uniform vec3 ambient_color; // e.g. vec3(0.1)
-uniform float k_ambient; // e.g. 1.0
-uniform float k_diffuse; // e.g. 1.0
-uniform float k_specular; // e.g. 0.5
-uniform float shininess; // e.g. 32.0
+// coloring mode
+uniform bool iNormalDebug;
 
-vec3 calcLight(vec3 vert_pos, vec3 surface_color, Light light, vec3 N, vec3 V) {
-    vec3 L = normalize(light.position - vert_pos); // toward the light
+// material
+uniform sampler2D ka_map;
+uniform sampler2D kd_map;
+uniform sampler2D ks_map;
+uniform vec3 ka_factor;
+uniform vec3 kd_factor;
+uniform vec3 ks_factor;
+uniform float ns_factor;
+
+vec3 calcLight(vec3 kd, vec3 ks, Light light, vec3 N, vec3 V, float shininess) {
+    vec3 L = normalize(light.position - frag_pos); // toward the light
     vec3 radiance = light.color * light.intensity;
 
     // diffuse
     float diff = max(dot(N, L), 0.0);
 
-    // specular (Phong)
+    // specular (Phong: reflect the incoming light direction about N)
     float spec = 0.0;
-    if (diff > 0.0) {
+    if (diff > 0.0) { // only if the face sees the light
         vec3 R = reflect(-L, N);
         spec = pow(max(dot(R, V), 0.0), shininess);
     }
 
-    // diffuse tinted by surface color, specular stays white
-    return radiance * (k_diffuse * diff * surface_color + k_specular * spec);
+    // diffuse is tinted by Kd, specular by Ks
+    return radiance * (diff * kd + spec * ks);
 }
 
 void main() {
@@ -80,23 +81,23 @@ void main() {
     frag_tex_coord = uv;
     frag_normal = transpose(inverse(mat3(world))) * normal;
 
-    // texture
-    vec4 surface_color;
-    if (isTextured) {
-        surface_color = texture(image, frag_tex_coord);
+    // color
+    if (iNormalDebug) {
+        frag_color = normalize(frag_normal) * 0.5 + 0.5;
     } else {
-        surface_color = vec4(color, 1.0);
+        // Gouraud shading (lighting computed per vertex)
+        vec3 ka = ka_factor * texture(ka_map, frag_tex_coord).rgb;
+        vec3 kd = kd_factor * texture(kd_map, frag_tex_coord).rgb;
+        vec3 ks = ks_factor * texture(ks_map, frag_tex_coord).rgb;
+
+        vec3 N = normalize(frag_normal);
+        vec3 V = normalize(view_pos - frag_pos);
+
+        frag_color = ka * color;
+        for (int i = 0; i < num_lights; ++i) {
+            frag_color += calcLight(color * kd, ks, lights[i], N, V, ns_factor);
+        }
     }
 
-    // Gouraud shading (lighting computed per vertex)
-    vec3 N = normalize(frag_normal);
-    vec3 V = normalize(view_pos - frag_pos);
-
-    vec3 result = k_ambient * ambient_color * surface_color.xyz;
-    for (int i = 0; i < num_lights; ++i) {
-        result += calcLight(frag_pos, surface_color.xyz, lights[i], N, V);
-    }
-
-    frag_color = result;
     gl_Position = projection * view_space_pos;
 }

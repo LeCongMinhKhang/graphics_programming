@@ -11,7 +11,6 @@ def scenes(gl_app: AppOgl):
 
   def build_scene(self):
     self.program_name = "phong"
-    self.color_mode = "texture"
 
     # lights
     radius = 60.0
@@ -36,25 +35,24 @@ def scenes(gl_app: AppOgl):
     self.update_object(
       obj,
       program_name="phong",
-      textures={"image": "inputs/textures/grass.jpg"},
-      material="matte",
+      materials="matte",
       model_matrix=transform.translate(10.0, -0.001, 0.0)
       @ transform.rotate((0, 1.0, 0.0), 90)
       @ transform.rotate((1.0, 0.0, 0.0), -90)
       @ transform.scale(45),
-      color_mode="texture",
     )
+    self.update_object(obj, materials=[(-1, {"Kd": "inputs/textures/grass.jpg"})])
 
     # castle
     obj, _ = self.add_object("file", "inputs/obj/hogwarts/Hogwarts.obj", label="castle")
     self.update_object(
       obj,
       program_name="phong",
-      # textures={"image": "inputs/textures/rock.png"},
       model_matrix=transform.translate(10.0, 0.0, 0.0) @ transform.scale(0.001),
-      color_mode="color",
-      material="rubber",
+      color_mode="texture",
+      materials="rubber",
     )
+    self.update_object(obj, materials=[(-1, {"image": "inputs/textures/rock.png"})])
 
     # trees
     obj, _ = self.add_object("file", "inputs/obj/maple_tree/MapleTree.obj")
@@ -63,7 +61,7 @@ def scenes(gl_app: AppOgl):
       program_name="phong",
       model_matrix=transform.translate(0.0, 0.0, -1.0) @ transform.scale(0.1),
       color_mode="color",
-      material="matte",
+      materials="matte",
     )
 
     # penguins
@@ -71,30 +69,33 @@ def scenes(gl_app: AppOgl):
     self.update_object(
       obj,
       program_name="phong",
-      textures={"image": "inputs/obj/penguin/Penguin Diffuse Color.png"},
       model_matrix=transform.translate(1.0, 0.0, 5.0) @ transform.rotate((0, 1, 0), 30),
-      color_mode="texture",
-      material="skin",
+      materials="skin",
+    )
+    self.update_object(
+      obj, materials=[(-1, {"Kd": "inputs/obj/penguin/Penguin Diffuse Color.png"})]
     )
 
     obj, _ = self.add_object("file", "inputs/obj/penguin/PenguinBaseMesh.obj", label="penguin")
     self.update_object(
       obj,
       program_name="phong",
-      textures={"image": "inputs/obj/penguin/Penguin Diffuse Color.png"},
       model_matrix=transform.translate(-1.0, 0.0, 3.0) @ transform.rotate((0, 1, 0), 0),
-      color_mode="texture",
-      material="skin",
+      materials="skin",
+    )
+    self.update_object(
+      obj, materials=[(-1, {"Kd": "inputs/obj/penguin/Penguin Diffuse Color.png"})]
     )
 
     obj, _ = self.add_object("file", "inputs/obj/penguin/PenguinBaseMesh.obj", label="penguin")
     self.update_object(
       obj,
       program_name="phong",
-      textures={"image": "inputs/obj/penguin/Penguin Diffuse Color.png"},
       model_matrix=transform.rotate((0, 1, 0), 180),
-      color_mode="texture",
-      material="skin",
+      materials="skin",
+    )
+    self.update_object(
+      obj, materials=[(-1, {"Kd": "inputs/obj/penguin/Penguin Diffuse Color.png"})]
     )
 
   name = "castle"

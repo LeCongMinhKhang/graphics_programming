@@ -10,7 +10,7 @@ from PIL import Image, ImageOps
 import scenes as scenes_pkg  # the scenes directory
 
 from src.tools import get_bounding_box, generate_colors, build_overlay
-from src.pipeline import Pipeline
+from src.pipeline import Pipeline, MATERIAL_FACTOR
 from src.camera.camera import Camera
 from src.parsefile import parseFile
 
@@ -338,7 +338,7 @@ class App(tk.Tk):
       with open(self.cocopath_var.get(), "w") as f:
         f.write("{}")
       self.loadCoco()
-    except Exception() as e:
+    except Exception as e:
       logger.error(e)
       return
 
@@ -607,8 +607,10 @@ class App(tk.Tk):
       logger.debug("Wireframe mode disabled.")
 
   def change_color_mode(self):
-    color_mode = "texture" if self.texture_var.get() else "color"
-    logger.debug("coloring with %s mode selected", "texture" if self.texture_var.get() else "color")
+    color_mode = "normal" if self.texture_var.get() else "material"
+    logger.debug(
+      "coloring with %s mode selected", "normal" if self.texture_var.get() else "material"
+    )
     self.viewport.select_color_mode(color_mode)
 
   def change_backface_culling(self, force=None, log=True):
@@ -687,12 +689,12 @@ class App(tk.Tk):
     if lighting is not None:
       self.lighting_var.set(lighting)
     if color_mode is not None:
-      if color_mode == "texture":
+      if color_mode == "normal":
         self.texture_var.set(True)
-      elif color_mode == "color":
+      elif color_mode == "material":
         self.texture_var.set(False)
       else:
-        logger.error('%s is an invalid color mode, must be "color" or "texture"', color_mode)
+        logger.error('%s is an invalid color mode, must be "material" or "normal"', color_mode)
         exit(1)
 
 
@@ -759,6 +761,7 @@ class AppOgl(OpenGLFrame):
     self.window_size = window_size
     self.scenes = {}
     self.pipeline_mode = "rgb"
+    self.base_materials = {}
 
     self.objects = {}  # associates the name of an object (eg "cube") to a pair of (<used_objects>, <index_array_of_objects_loaded>)
     self.objects_rendered = {}  # set containing the indices of the pipeline objects to be rendered associated with the object name
@@ -795,127 +798,40 @@ class AppOgl(OpenGLFrame):
       "phong": -1,
       "blinn": -1,
     }
+
+    def shading_material(color, k_ambient, k_diffuse, k_specular, shininess):
+      # the old uniform set, folded into surface colors
+      color = np.asarray(color, dtype=np.float32)
+      return {
+        "Ka": color * k_ambient / MATERIAL_FACTOR["Ka"],
+        "Kd": color * k_diffuse / MATERIAL_FACTOR["Kd"],
+        "Ks": np.full(3, k_specular / MATERIAL_FACTOR["Ks"], dtype=np.float32),
+        "Ns": shininess,
+      }
+
     self.materials = {
-      "default": np.array(
-        [
-          {"name": "ambient_color", "type": "vec3", "value": np.array([1, 1, 1], dtype=np.float32)},
-          {"name": "k_ambient", "type": "float", "value": 0.1},
-          {"name": "k_diffuse", "type": "float", "value": 1.0},
-          {"name": "k_specular", "type": "float", "value": 0.5},
-          {"name": "shininess", "type": "float", "value": 32.0},
-        ]
-      ),
+      # keeps the object's own materials, only applies the old default coefficients
+      "default": shading_material([1, 1, 1], 0.1, 1.0, 0.5, 32.0),
       # Glossy plastic / polished surface: tight, strong highlight
-      "shiny": np.array(
-        [
-          {"name": "ambient_color", "type": "vec3", "value": np.array([1, 1, 1], dtype=np.float32)},
-          {"name": "k_ambient", "type": "float", "value": 0.1},
-          {"name": "k_diffuse", "type": "float", "value": 0.8},
-          {"name": "k_specular", "type": "float", "value": 1.0},
-          {"name": "shininess", "type": "float", "value": 128.0},
-        ]
-      ),
+      "shiny": shading_material([1, 1, 1], 0.1, 0.8, 1.0, 128.0),
       # Chalk, paper, unfinished wood: almost no specular
-      "matte": np.array(
-        [
-          {"name": "ambient_color", "type": "vec3", "value": np.array([1, 1, 1], dtype=np.float32)},
-          {"name": "k_ambient", "type": "float", "value": 0.15},
-          {"name": "k_diffuse", "type": "float", "value": 1.0},
-          {"name": "k_specular", "type": "float", "value": 0.05},
-          {"name": "shininess", "type": "float", "value": 4.0},
-        ]
-      ),
+      "matte": shading_material([1, 1, 1], 0.15, 1.0, 0.05, 4.0),
       # Rubber / cloth: soft, broad, faint highlight
-      "rubber": np.array(
-        [
-          {"name": "ambient_color", "type": "vec3", "value": np.array([1, 1, 1], dtype=np.float32)},
-          {"name": "k_ambient", "type": "float", "value": 0.1},
-          {"name": "k_diffuse", "type": "float", "value": 0.9},
-          {"name": "k_specular", "type": "float", "value": 0.15},
-          {"name": "shininess", "type": "float", "value": 8.0},
-        ]
-      ),
+      "rubber": shading_material([1, 1, 1], 0.1, 0.9, 0.15, 8.0),
       # Generic metal: weak diffuse, strong highlight
-      "metal": np.array(
-        [
-          {
-            "name": "ambient_color",
-            "type": "vec3",
-            "value": np.array([0.9, 0.9, 0.95], dtype=np.float32),
-          },
-          {"name": "k_ambient", "type": "float", "value": 0.2},
-          {"name": "k_diffuse", "type": "float", "value": 0.3},
-          {"name": "k_specular", "type": "float", "value": 1.0},
-          {"name": "shininess", "type": "float", "value": 96.0},
-        ]
-      ),
+      "metal": shading_material([0.9, 0.9, 0.95], 0.2, 0.3, 1.0, 96.0),
       # Gold: warm tinted ambient, strong highlight
-      "gold": np.array(
-        [
-          {
-            "name": "ambient_color",
-            "type": "vec3",
-            "value": np.array([1.0, 0.77, 0.34], dtype=np.float32),
-          },
-          {"name": "k_ambient", "type": "float", "value": 0.25},
-          {"name": "k_diffuse", "type": "float", "value": 0.4},
-          {"name": "k_specular", "type": "float", "value": 0.9},
-          {"name": "shininess", "type": "float", "value": 51.0},
-        ]
-      ),
+      "gold": shading_material([1.0, 0.77, 0.34], 0.25, 0.4, 0.9, 51.0),
       # Copper: reddish tint
-      "copper": np.array(
-        [
-          {
-            "name": "ambient_color",
-            "type": "vec3",
-            "value": np.array([0.95, 0.64, 0.54], dtype=np.float32),
-          },
-          {"name": "k_ambient", "type": "float", "value": 0.2},
-          {"name": "k_diffuse", "type": "float", "value": 0.5},
-          {"name": "k_specular", "type": "float", "value": 0.7},
-          {"name": "shininess", "type": "float", "value": 40.0},
-        ]
-      ),
+      "copper": shading_material([0.95, 0.64, 0.54], 0.2, 0.5, 0.7, 40.0),
       # Ceramic / porcelain: bright diffuse with a clean, sharp highlight
-      "ceramic": np.array(
-        [
-          {"name": "ambient_color", "type": "vec3", "value": np.array([1, 1, 1], dtype=np.float32)},
-          {"name": "k_ambient", "type": "float", "value": 0.12},
-          {"name": "k_diffuse", "type": "float", "value": 0.9},
-          {"name": "k_specular", "type": "float", "value": 0.8},
-          {"name": "shininess", "type": "float", "value": 80.0},
-        ]
-      ),
+      "ceramic": shading_material([1, 1, 1], 0.12, 0.9, 0.8, 80.0),
       # Glass-like: dim diffuse, very sharp highlight
-      "glass": np.array(
-        [
-          {
-            "name": "ambient_color",
-            "type": "vec3",
-            "value": np.array([0.9, 0.95, 1.0], dtype=np.float32),
-          },
-          {"name": "k_ambient", "type": "float", "value": 0.05},
-          {"name": "k_diffuse", "type": "float", "value": 0.2},
-          {"name": "k_specular", "type": "float", "value": 1.0},
-          {"name": "shininess", "type": "float", "value": 256.0},
-        ]
-      ),
+      "glass": shading_material([0.9, 0.95, 1.0], 0.05, 0.2, 1.0, 256.0),
       # Skin / wax: soft, slightly warm, mild broad highlight
-      "skin": np.array(
-        [
-          {
-            "name": "ambient_color",
-            "type": "vec3",
-            "value": np.array([1.0, 0.85, 0.75], dtype=np.float32),
-          },
-          {"name": "k_ambient", "type": "float", "value": 0.15},
-          {"name": "k_diffuse", "type": "float", "value": 0.9},
-          {"name": "k_specular", "type": "float", "value": 0.2},
-          {"name": "shininess", "type": "float", "value": 16.0},
-        ]
-      ),
+      "skin": shading_material([1.0, 0.85, 0.75], 0.15, 0.9, 0.2, 16.0),
     }
+
     self.default_static_uniforms = np.array(
       [
         {
@@ -1021,8 +937,8 @@ class AppOgl(OpenGLFrame):
     self.mouse["scroll_delta_y"] = yoffset
 
   def initgl(self):
-    self.pipeline = Pipeline()
     """Initalize gl states when the frame is created"""
+    self.pipeline = Pipeline()
     GL.glEnable(GL.GL_DEPTH_TEST)  # enable depth test
     GL.glDepthFunc(GL.GL_LESS)  # default; fragment passes if depth < stored depth
     GL.glFrontFace(GL.GL_CCW)  # winding order: counter clockwise indexing
@@ -1077,11 +993,11 @@ class AppOgl(OpenGLFrame):
   def select_material(self, name):
     # for each rendered object, update it with selected material
     for idx, _ in self.objects_rendered.items():
-      self.update_object(idx, material=name)
+      self.update_object(idx, materials=name)
 
   def select_color_mode(self, color_mode):
-    if color_mode not in ("texture", "color"):
-      logger.error('color_mode must be "texture" or "color"')
+    if color_mode not in ("normal", "material"):
+      logger.error('color_mode must be "material" or "normal"')
       exit(1)
     for obj_id, _ in self.objects_rendered.items():
       self.update_object(obj_id, color_mode=color_mode)
@@ -1111,22 +1027,21 @@ class AppOgl(OpenGLFrame):
       case "blinn":
         vert_shader = "./shaders/lighting.vert"
         frag_shader = "./shaders/blinn.frag"
-      case "unwrap":  # super secret evil program
+      case "unwrap":
         vert_shader = "./shaders/unwrap.vert"
         frag_shader = "./shaders/interp.frag"
       case _:
         if vert_shader is None or frag_shader is None:
           logger.error('program "%s" not recognized', name)
           exit(1)
-    program_id = self.pipeline.update_program(
-      program_id, vert_shader=vert_shader, frag_shader=frag_shader, mode=self.pipeline_mode
-    )
+    # program_id == -1 makes the pipeline create a new program and return its id
+    program_id = self.pipeline.update_program(-1, vert_shader=vert_shader, frag_shader=frag_shader)
     self.programs[name] = program_id
     logger.debug("%s program created", name)
     return program_id
 
   def update_static_uniforms(self, update_lights=False):
-    additional_uniforms = self.light_uniforms if update_lights else np.array([])
+    additional_uniforms = self.light_uniforms if update_lights else []
     for obj_id, _ in self.objects_rendered.items():
       self.pipeline.upload_static_uniforms(obj_id, additional_uniforms)
 
@@ -1142,7 +1057,7 @@ class AppOgl(OpenGLFrame):
     if scene is None and name == "file":
       self.reserve_object("file", filePath, label=Path(filePath).stem)
       program_name = "interpolation"  # default shader program for obj files
-      color_mode = "color"  # default coloring mode for obj files
+      color_mode = "material"  # default coloring mode for obj files
     else:
       scene.build_scene()
       program_name = scene.program_name
@@ -1212,57 +1127,72 @@ class AppOgl(OpenGLFrame):
     logger.debug("%s object created", obj_name)
     return obj_id, obj_program_name
 
+  def update_materials(self, materials, obj_id):
+    if materials == "default":  # restore base materials
+      return self.update_materials(enumerate(self.base_materials[obj_id]), obj_id)
+    if isinstance(materials, str):
+      return self.update_materials([(-1, materials)], obj_id)
+
+    for i, (mat_id, mat) in enumerate(materials):
+      if isinstance(mat, str):
+        true_mat = self.materials.get(mat)
+        if true_mat is None:
+          logger.error('"%s" is not predefined material.', mat)
+          exit(1)
+        materials[i] = (mat_id, true_mat)
+    return materials
+
   def update_object(
-    self, obj_id: int, program: str = None, material=None, static_uniforms=None, **kwargs
+    self,
+    obj_id: int,
+    program: str = None,
+    materials=None,
+    static_uniforms=None,
+    color_mode=None,
+    **kwargs,
   ):
     program_id = None
     if program is not None:
       program_id = self.create_program(program)
-    if material is not None:
-      material_uniforms = self.materials.get(material)
-      if material_uniforms is None:
-        logger.error("%s material has never been created.")
-        exit(1)
-      static_uniforms = static_uniforms or np.array([])
-      static_uniforms = np.concatenate((static_uniforms, material_uniforms))
+
+    # translate material name to real materials
+    if materials is not None:
+      materials = self.update_materials(materials, obj_id)
+
+    if color_mode is not None:
+      color_mode_uniform = {"name": "iNormalDebug", "type": "bool", "value": color_mode == "normal"}
+      static_uniforms = ([] if static_uniforms is None else list(static_uniforms)) + [
+        color_mode_uniform
+      ]
     return self.pipeline.update_object(
-      obj_id, program_id=program_id, static_uniforms=static_uniforms, **kwargs
+      obj_id, program_id=program_id, static_uniforms=static_uniforms, materials=materials, **kwargs
     )
 
   def add_object(self, obj_name, obj):
-    # uniforms
-    material_name = obj.get("material")
-    if material_name is None:
-      material_name = "default"
-    material_uniforms = self.materials.get(material_name)
-    if material_uniforms is None:
-      logger.error("%s material has never been created.")
-      exit(1)
-    obj_uniforms = np.concatenate(
-      (
-        # self.default_static_uniforms,
-        (obj.get("static_uniforms") if "static_uniforms" in obj.keys() else np.array([])),
-        material_uniforms,
-      )
-    )
+    materials = obj.get("materials")
+    if materials is not None:
+      # translate material name to real materials
+      materials = [self.materials[m] if isinstance(m, str) else m for m in materials]
 
     # object definition
     idx = self.pipeline.add_object(
       vertices=obj.get("vertices"),
       normals=obj.get("normals"),
-      colors=obj.get("colors"),
-      uvs=obj.get("uvs"),
-      color_mode=obj.get("color_mode", "color"),
       program_id=obj.get("program_id"),
+      mat_ids=obj.get("mat_ids"),
+      materials=materials,
+      uvs=obj.get("uvs"),
+      colors=obj.get("colors"),
       indices=obj.get("indices"),
-      mode=obj.get("gl_mode"),
-      textures=obj.get("textures"),
-      specific_static_uniforms=obj_uniforms,
+      gl_mode=obj.get("gl_mode"),
+      specific_static_uniforms=obj.get("static_uniforms"),
+      model_matrix=obj.get("model_matrix"),
     )
     if obj_name in self.objects.keys():
       self.objects[obj_name][1].append(idx)
     else:
       self.objects[obj_name] = [0, [idx]]
+    self.base_materials[idx] = materials if materials is not None else [{}]
     return idx
 
   def free_object(self, obj_name):
@@ -1273,14 +1203,15 @@ class AppOgl(OpenGLFrame):
     if entry[0] == 0:
       logger.debug("nothing to free, nothing reserved")
       return
-    self.objects_rendered.pop(entry[1][entry[0] - 1])
-    self.objects[obj_name][0] -= 1
+    obj_id = entry[1][entry[0] - 1]
+    self.objects_rendered.pop(obj_id, None)
+    entry[0] -= 1
     if obj_name == "file":
-      # print(self.scenes)
-      self.pipeline.free_object(self.objects["file"][1][-1])
-      self.objects["file"][1].pop()
+      # file imports are not reused: release the GPU buffers and forget the id.
+      # The pipeline leaves a None slot so the ids of the other objects stay valid.
+      self.pipeline.free_object(obj_id)
+      entry[1].pop(entry[0])
       logger.debug("deleting file import object")
-      # print(self.scenes)
 
   def free_object_category(self, obj_name):
     entry = self.objects.get(obj_name)
@@ -1308,19 +1239,14 @@ class AppOgl(OpenGLFrame):
       _, obj_program_name = self.create_object(obj_name, filePath, data)
       self.objects[obj_name][0] += 1
     else:
-      obj_program_name = self.get_program_name(entry[1][entry[0] - 1])
       self.objects[obj_name][0] += 1
+      reserved_id = self.objects[obj_name][1][self.objects[obj_name][0] - 1]
+      obj_program_name = self.get_program_name(self.pipeline.objects[reserved_id]["program_id"])
 
     entry = self.objects[obj_name]  # update the entry if object created
     obj_id = entry[1][entry[0] - 1]
     self.objects_rendered[obj_id] = label or obj_name
     return obj_id, obj_program_name
-
-  def create_material(self, name, uniforms):
-    if name in self.materials:
-      logger.error("%s material already defined.", name)
-      exit(1)
-    self.materials[name] = uniforms
 
   def get_program_name(self, program_id):
     """Returns the name associated with the program id (linear search)."""
@@ -1357,7 +1283,7 @@ class AppOgl(OpenGLFrame):
     )
 
     self.pipeline.draw(
-      uniforms=uniforms, to_draw=self.objects_rendered.keys(), mode=self.pipeline_mode
+      uniforms=uniforms, to_draw=list(self.objects_rendered.keys()), mode=self.pipeline_mode
     )
 
     if self.pipeline_mode == "labels" or self.exportToCoco_flag.get():

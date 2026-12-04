@@ -37,7 +37,7 @@ def scenes(gl_app: AppOgl):
           obj,
           program_name=program,
           model_matrix=transform.translate(x + size / 2, y, 0) @ transform.scale(size / 2),
-          material=material,
+          materials=material,
         )
 
     self.add_lights(2)

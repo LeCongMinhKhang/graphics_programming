@@ -944,10 +944,10 @@ Using our scene builder, we can combine several objects imported from different 
 #grid(
   columns: 2,
   gutter: 1em,
-  [#figure(
+  figure(
     image("images/castle_rgb.png", width: 100%),
     caption: [original image],
-  ) <rgb_results>],
+  ),
   [#figure(
     image("images/castle_mask.png", width: 100%),
     caption: [Masks],
@@ -962,28 +962,6 @@ Using our scene builder, we can combine several objects imported from different 
     caption: [Bounding boxes],
   ) <bbox_results>],
 )
-// #grid(
-// columns: 2,
-// figure(
-//   image("images/castle_mask.png", width: 100%),
-//   caption: [],
-// )<masks_results>,
-
-// figure(
-//   image("images/castle_mask.png", width: 100%),
-//   caption: [],
-// ), <masks_results>,
-
-// figure(
-//   image("images/castle_depth.png", width: 100%),
-//   caption: [],
-// ), <depth_results>,
-
-// figure(
-//   image("images/castle_labels.png", width: 100%),
-//   caption: [],
-// ), <bbox_results>,
-// )
 
 = Challenges encountered
 == Camera
