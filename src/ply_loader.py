@@ -47,7 +47,6 @@ def _unroll_triangle_fan(indices):
 
 def _parseVertex(
   data,
-  materialsIndexDict,
   x     = None ,
   y     = None ,
   z     = None ,
@@ -103,7 +102,8 @@ def _elementVertex(data, hasNormal, hasUv, body, lazyParsing, count):
   for i in range(count):
     if i % onePercent == 0 : print(f"  {i}/{count}", end="\r")
     properties = lazyParsing(body=body)
-    hasNormal, hasUv = _parseVertex(data, hasNormal, hasUv,**properties)
+    hN, hU = _parseVertex(data, **properties)
+    hasNormal, hasUv = hasNormal and hN, hasUv and hU
   print()
   return hasNormal, hasUv
 
