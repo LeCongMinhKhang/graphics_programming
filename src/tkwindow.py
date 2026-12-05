@@ -791,7 +791,7 @@ class AppOgl(OpenGLFrame):
     }
     self.pipeline = None
     self.programs = {
-      # "unwrap": -1,
+      "unwrap": -1,
       "flat": -1,
       "interpolation": -1,
       "goureaud": -1,
