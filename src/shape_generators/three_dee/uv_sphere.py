@@ -62,8 +62,8 @@ def generate(size: float = 1.0, n: int = 12, color: str = "normal", hexa=0xFF69F
   data["indices"] = indices
 
   tools.vertexNeighborNormals(data)
-  tools.chooseColoring(color)(data, hexa=hexa)
   uvTexture(data, numOfVertPerLatRing, n)
+  tools.chooseColoring(color)(data, hexa=hexa)
   tools.dataToNumpyArray(data)
   return data
 

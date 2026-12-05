@@ -35,9 +35,9 @@ def generate(size: float = 1.0, color: str = "normal", hexa=0xFF69FF, **kwargs):
 
   data["indices"] = tools.quads2triangles(listOfQuads)
   tools.vertexNeighborNormals(data)
+  uvTexture(data)
   tools.chooseColoring(color)(data, hexa=hexa)
   tools.dataToNumpyArray(data)
-  uvTexture(data)
 
   return data
 

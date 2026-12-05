@@ -38,8 +38,8 @@ def generate(
 
   data["gl_mode"] = GL.GL_LINES
 
-  tools.chooseColoring(mode=color)(data, hexa=hexa)
   uvTexture(data)
+  tools.chooseColoring(mode=color)(data, hexa=hexa)
   tools.dataToNumpyArray(data)
   return data
 

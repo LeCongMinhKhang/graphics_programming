@@ -7,7 +7,7 @@ import numpy as np
 class Scene:
   def __init__(self, gl_app: AppOgl):
     self.program_name = "interpolation"
-    self.color_mode = "color"
+    self.color_mode = "material"
     self.gl_app = gl_app
 
   def add_object(
@@ -23,21 +23,19 @@ class Scene:
     obj_id,
     program_name=None,
     model_matrix=None,
-    mode=None,
-    static_uniforms=None,
-    textures=None,
+    gl_mode=None,
     color_mode=None,
-    material=None,
+    static_uniforms=None,
+    materials=None,
   ):
     return self.gl_app.update_object(
       obj_id=obj_id,
       program=program_name,
-      mode=mode,
+      gl_mode=gl_mode,
+      color_mode=color_mode,
       model_matrix=model_matrix,
       static_uniforms=static_uniforms,
-      textures=textures,
-      color_mode=color_mode,
-      material=material,
+      materials=materials,
     )
 
   def create_program(self, name, vert_shader=None, frag_shader=None):

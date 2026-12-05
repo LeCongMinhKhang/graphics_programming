@@ -1,16 +1,22 @@
 #version 330 core
 
-in vec3 frag_color;
 in vec2 frag_tex_coord;
+in vec3 frag_normal; // world space
+in vec3 frag_color;
+
 out vec4 out_color;
 
-uniform sampler2D image;
-uniform bool isTextured;
+// coloring mode
+uniform bool iNormalDebug;
+
+// materials
+uniform sampler2D kd_map;
+uniform vec3 kd_factor;
 
 void main() {
-    if (isTextured) {
-        out_color = texture(image, frag_tex_coord);
+    if (iNormalDebug) {
+        out_color = vec4(normalize(frag_normal) * 0.5 + 0.5, 1.0);
     } else {
-        out_color = vec4(frag_color, 1.0);
+        out_color = vec4(frag_color * kd_factor * texture(kd_map, frag_tex_coord).rgb, 1.0);
     }
 }

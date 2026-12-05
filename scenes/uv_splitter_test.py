@@ -3,7 +3,7 @@ import src.transform as transform
 from types import MethodType
 from src.shape_generators.two_dee import rectangle, star
 from src.shape_generators.three_dee import uv_sphere, surface
-from src.shape_generators.tools import uvSlicer
+from src.shape_generators.tools import uvSlicer, chooseColoring
 import numpy as np
 
 
@@ -35,7 +35,7 @@ def scenes(gl_app: AppOgl):
           + (x + limx) % (2 * limx * 2**n + 1)
         )
         obj = surface.generate(
-          n=n, limx=limx, limy=limy, func=lambda x, y: 0, color="hex", hex=0xFFFFFF
+          n=n, limx=limx, limy=limy, func=lambda x, y: 0, color="hex", hexa=0xFFFFFF
         )
         print(
           uvSlicer(
@@ -62,6 +62,7 @@ def scenes(gl_app: AppOgl):
             True,
           )
         )
+        chooseColoring("hex")(obj, hexa=0xFFFFFF)
 
         groups = []
         for i in range(0, len(obj["indices"]), 3):

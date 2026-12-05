@@ -8,14 +8,12 @@ def scenes(gl_app: AppOgl):
 
   def build_scene(self):
     self.program_name = "interpolation"
-    self.color_mode = "texture"
 
     obj, _ = self.add_object("file", "inputs/obj/swordFishmk2.obj")
     self.update_object(
       obj,
       program_name="interpolation",
-      textures={"image": "inputs/textures/rock.png"},
-      color_mode="texture",
+      materials=[(-1, {"Kd": "inputs/textures/rock.png"})],
     )
 
   name = "plane texture"

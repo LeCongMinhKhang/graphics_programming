@@ -55,8 +55,8 @@ def generate(
   tools.dataToNumpyArray(data)
 
   tools.vertexNeighborNormals(data)
-  tools.chooseColoring(color)(data, hexa=hexa)
   uvTexture(data, height, base, n)
+  tools.chooseColoring(color)(data, hexa=hexa)
   tools.dataToNumpyArray(data)
 
   return data

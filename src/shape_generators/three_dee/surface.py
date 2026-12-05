@@ -62,11 +62,10 @@ def generate(
   else:
     data["normals"] = np.full_like(data["vertices"], fill_value=[1.0, 105 / 255, 1.0])
 
-  logger.debug("Picking Colors")
-  tools.chooseColoring(color)(data, hexa=hexa)
-
   logger.debug("Standardizing data type")
   uvTexture(data, limx=limx, limy=limy, n=n)
+  logger.debug("Picking Colors")
+  tools.chooseColoring(color)(data, hexa=hexa)
   tools.dataToNumpyArray(data)
   return data
 
