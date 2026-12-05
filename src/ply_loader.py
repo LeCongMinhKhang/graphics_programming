@@ -1,345 +1,268 @@
-from dataclasses import dataclass, field
+# from OpenGL import GL
+# import numpy as np
 from pathlib import Path
-import logging
-
 import numpy as np
+import logging
+import struct
 
 from src.shape_generators import tools
 
 logger = logging.getLogger(__name__)
 
-# PLY type name -> numpy type code
-TYPE_MAP = {
-  "char": "i1",
-  "int8": "i1",
-  "uchar": "u1",
-  "uint8": "u1",
-  "short": "i2",
-  "int16": "i2",
-  "ushort": "u2",
-  "uint16": "u2",
-  "int": "i4",
-  "int32": "i4",
-  "uint": "u4",
-  "uint32": "u4",
-  "float": "f4",
-  "float32": "f4",
-  "double": "f8",
-  "float64": "f8",
+### utils
+def _invalid(whatIsWrong,itIs,shouldBe):
+  logger.error(f"Invalid {whatIsWrong}: {itIs} (should be {shouldBe})")
+  exit(1)
+
+def _nextLine(f):
+  return (" ".join(f.readline().decode("utf-8").strip().split())).split(" ")
+
+def _unroll_triangle_fan(indices):
+  
+  corners = [indices[0], indices[1], indices[2]]
+  for i in range(3, len(indices)):
+    corners += [indices[0], indices[i - 1], indices[i]]
+  return corners
+  # hub = indices[0]
+  # previous = indices[2]
+  # decompressed_indices = [hub, indices[1], previous]
+  # for i in indices[3:]:
+  #   decompressed_indices.append(hub)
+  #   decompressed_indices.append(previous)
+  #   decompressed_indices.append(i)
+  #   previous = i
+  # return decompressed_indices
+
+### core
+
+# vvv Nonsense ignore my initial draft of how it works
+
+# [ [fieldData |> dataparse |> kwarg] |> kwargs |> parsed vertex]
+#                                        ^----^ = lambda: curr = lazyParse; while curr is a function: curr = curr()
+#   ^-------------------------------^ = _property(fieldName,fieldType,dataParser,inner = None,base) :: lambda **kwargs: inner(fieldName = dataParser(fieldType),**kwargs) if inner is not None else base(**kwargs) #let this lambda be called lazyParse
+#                                                                                         ^--^ = _parseVertex(x,y,z,nx,ny,nz,s,t,r,g,b,a)
+# ^-------------------------------------------------------------^ = _elementVertex(count)
+
+# uhhhh tldr, the header creates a nested lambda function that intrinsicly encodes the correct order and type of parsing for each of that element
+
+def _parseVertex(
+  data,
+  materialsIndexDict,
+  x     = None ,
+  y     = None ,
+  z     = None ,
+  nx    = None ,
+  ny    = None ,
+  nz    = None ,
+  s     = None ,
+  t     = None ,
+  red   = None ,
+  green = None ,
+  blue  = None ,
+  **kwargs
+):
+  hasNormal = True
+  hasUv = True
+
+  if None in (x,y,z):
+    _invalid("vertex coordinate","some are missing","a number")
+  data["vertices"].append([x,y,z])
+
+  if None not in (nx,ny,nz) and hasNormal:
+    data["normals"].append([nx,ny,nz])
+  else:
+    hasNormal = False
+  
+  if None not in (s,t) and hasUv:
+    data["uvs"].append([s,t])
+  else:
+    hasUv = False
+  
+  if (red,green,blue) != (None,None,None):
+    data["colors"].append(
+      [red/255,green/255,blue/255], # idk if anyone uses anything else other than uchar for rgb values, fix this if problems comes up
+    )
+  else:
+    data["colors"].append([1.0,1.0,1.0])
+  return hasNormal, hasUv
+    
+def _parseFace(
+  data,
+  vertex_indices,
+  **kwargs
+):
+  if len(vertex_indices) < 3:
+    _invalid("face corner count",len(vertex_indices),">= 3")
+  if len(vertex_indices) > 3:
+    vertex_indices = _unroll_triangle_fan(vertex_indices)
+  data["indices"] += vertex_indices
+  
+def _elementVertex(data, hasNormal, hasUv, body, lazyParsing, count):
+  logger.debug(f"Parsing {count} vertex elements")
+  onePercent = max(count//100, 10_000)
+  for i in range(count):
+    if i % onePercent == 0 : print(f"  {i}/{count}", end="\r")
+    properties = lazyParsing(body=body)
+    hasNormal, hasUv = _parseVertex(data, hasNormal, hasUv,**properties)
+  print()
+  return hasNormal, hasUv
+
+def _elementFace(data, hasNormal, hasUv, body, lazyParsing, count):
+  logger.debug(f"Parsing {count} face elements")
+  onePercent = max(count//100, 10_000)
+  for i in range(count):
+    if i % onePercent == 0 : print(f"  {i}/{count}", end="\r")
+    properties = lazyParsing(body=body)
+    _parseFace(data,**properties)
+  print()
+  return hasNormal, hasUv
+
+def _elementBase(data, hasNormal, hasUv, body, lazyParsing, count, name):
+  logger.debug(f"Ignoring {count} element {name}")
+  onePercent = max(count//100, 10_000)
+  for i in range(count):
+    if i % onePercent == 0 : print(f"  {i}/{count}", end="\r")
+    lazyParsing(body=body)
+  print()
+  return hasNormal, hasUv
+
+def _asciiParse(dtype,body):
+  buff = bytearray()
+  while True:
+    byte = body.read(1)
+    if not byte:
+      break
+    if byte in (b" ", b"\t", b"\n", b"\r", b"\v", b"\f",):
+      if not buff: continue  
+      else: break
+    buff.extend(byte)
+  string = buff.decode("utf-8")
+  match dtype:
+    case "char" | "uchar" | "short" | "ushort" | "int" | "uint":      
+      return int(string)
+    case "float" | "double":
+      return float(string)
+    case a:
+      _invalid("type",a,"https://paulbourke.net/dataformats/ply/")
+
+parseConfigurations = { # Could be using a form of parsing from buffer (numpy.from_buffer)
+  "char"   : (1, lambda val, boi, bof: int.from_bytes(val,byteorder=boi,signed=True )),
+  "uchar"  : (1, lambda val, boi, bof: int.from_bytes(val,byteorder=boi,signed=False)),
+  "short"  : (2, lambda val, boi, bof: int.from_bytes(val,byteorder=boi,signed=True )),
+  "ushort" : (2, lambda val, boi, bof: int.from_bytes(val,byteorder=boi,signed=False)),
+  "int"    : (4, lambda val, boi, bof: int.from_bytes(val,byteorder=boi,signed=True )),
+  "uint"   : (4, lambda val, boi, bof: int.from_bytes(val,byteorder=boi,signed=False)),
+  "float"  : (4, lambda val, boi, bof: struct.unpack(bof,val)[0]),
+  "double" : (8, lambda val, boi, bof: struct.unpack(bof,val)[0]),
+  #           ^ = size (bytes)
+  #              ^------------------------------------------------------------------^ = the "python function that does that"
 }
 
-FORMATS = {"ascii": None, "binary_little_endian": "<", "binary_big_endian": ">"}
+def _lBinaryParse(dtype,body):
+  match parseConfigurations.get(dtype,None):
+    case (size,converter):
+      return converter(body.read(size),boi = "little", bof = "<f") # ByteOrderInteger | ByteOrderFloat lol
+    case None:
+      _invalid("type",dtype,"https://paulbourke.net/dataformats/ply/")
+  
+def _bBinaryParse(dtype,body):
+  match parseConfigurations.get(dtype,None):
+    case (size,converter):
+      return converter(body.read(size), boi = "big", bof = ">f")
+    case None:
+      _invalid("type",dtype,"https://paulbourke.net/dataformats/ply/")
 
-POS_NAMES = ("x", "y", "z")
-NOR_NAMES = ("nx", "ny", "nz")
-COLOR_ALIASES = [
-  ("red", "green", "blue"),
-  ("r", "g", "b"),
-  ("diffuse_red", "diffuse_green", "diffuse_blue"),
-]
-UV_ALIASES = [("u", "v"), ("s", "t"), ("texture_u", "texture_v"), ("texture_s", "texture_t")]
-FACE_INDEX_NAMES = ("vertex_indices", "vertex_index")
+def _parse_header(f):
+  # check file type
+  line_arr = _nextLine(f)
+  if line_arr != ["ply"]:
+    _invalid("file",line_arr[0] if len(line_arr) > 0 else None,"ply")
+  
+  # parse data format
+  parser = None
+  match _nextLine(f):
+    case ["format","ascii",_]:
+      parser = _asciiParse
+    case ["format","binary_little_endian",_]:
+      parser = _lBinaryParse
+    case ["format","binary_big_endian",_]:
+      parser = _bBinaryParse
+    case i:
+      _invalid("format", " ".join(i), "format ascii|binary_little_endian|binary_big_endian 1.0")
 
-
-class PlyError(ValueError):
-  pass
-
-
-@dataclass
-class Property:
-  name: str
-  dtype: str  # numpy code; for lists this is the item type
-  count_dtype: str | None = None  # set only for list properties
-
-  @property
-  def is_list(self):
-    return self.count_dtype is not None
-
-
-@dataclass
-class Element:
-  name: str
-  count: int
-  properties: list = field(default_factory=list)
-
-
-@dataclass
-class Header:
-  format: str
-  version: str
-  elements: list
-  body_offset: int
-  comments: list
-
-
-def _ply_type(name):
-  try:
-    return TYPE_MAP[name]
-  except KeyError:
-    raise PlyError(f'unknown type "{name}"') from None
-
-
-def parse_header(raw: bytes) -> Header:
-  end = raw.find(b"end_header")
-  if end < 0:
-    raise PlyError("no end_header found")
-  nl = raw.find(b"\n", end)
-  if nl < 0:
-    raise PlyError("end_header is not terminated by a newline")
-  lines = raw[:nl].decode("ascii", errors="replace").splitlines()
-
-  if not lines or lines[0].split() != ["ply"]:
-    raise PlyError("invalid header first line: not a ply file")
-
-  file_format = None
-  version = None
-  elements = []
-  comments = []
-
-  for line in lines[1:]:
-    tok = line.split()
-    if not tok:
-      continue
-    kw = tok[0]
-
-    if kw == "end_header":
-      break
-    elif kw == "format":
-      if len(tok) != 3:
-        raise PlyError(f"format line should have 3 fields, not {len(tok)}")
-      if tok[1] not in FORMATS:
-        raise PlyError(f'unknown format "{tok[1]}"')
-      file_format, version = tok[1], tok[2]
-    elif kw in ("comment", "obj_info"):
-      comments.append(" ".join(tok[1:]))
-    elif kw == "element":
-      if len(tok) != 3:
-        raise PlyError(f"element line should have 3 fields, not {len(tok)}")
-      elements.append(Element(tok[1], int(tok[2])))
-    elif kw == "property":
-      if not elements:
-        raise PlyError("property line without a corresponding element")
-      if len(tok) >= 2 and tok[1] == "list":
-        if len(tok) != 5:
-          raise PlyError(f"list property should have 5 fields, not {len(tok)}")
-        prop = Property(tok[4], _ply_type(tok[3]), _ply_type(tok[2]))
-      else:
-        if len(tok) != 3:
-          raise PlyError(f"property line should have 3 fields, not {len(tok)}")
-        prop = Property(tok[2], _ply_type(tok[1]))
-      elements[-1].properties.append(prop)
-    else:
-      raise PlyError(f'unknown header keyword "{kw}"')
-
-  if file_format is None:
-    raise PlyError("missing format line")
-  return Header(file_format, version, elements, nl + 1, comments)
-
-
-# ASCII body ==============================
-
-
-def _read_ascii_element(tokens, pos, el):
-  props = el.properties
-  n = el.count
-  try:
-    if not any(p.is_list for p in props):
-      m = len(props)
-      chunk = tokens[pos : pos + n * m]
-      if len(chunk) < n * m:
-        raise IndexError
-      arr = np.array(chunk, dtype=np.float64).reshape(n, m)
-      return {p.name: arr[:, i].astype(p.dtype) for i, p in enumerate(props)}, pos + n * m
-
-    cols = {p.name: [] for p in props}
-    for _ in range(n):
-      for p in props:
-        if p.is_list:
-          k = int(tokens[pos])
-          items = tokens[pos + 1 : pos + 1 + k]
-          if len(items) < k:
-            raise IndexError
-          cols[p.name].append(np.array(items, dtype=np.float64).astype(p.dtype))
-          pos += 1 + k
-        else:
-          cols[p.name].append(float(tokens[pos]))
-          pos += 1
-    out = {}
-    for p in props:
-      out[p.name] = cols[p.name] if p.is_list else np.array(cols[p.name], dtype=p.dtype)
-    return out, pos
-  except (IndexError, ValueError) as e:
-    raise PlyError(f'malformed or truncated ascii data in element "{el.name}": {e}') from None
-
-
-# binary body ==============================
-
-
-def _read_binary_element(buf, pos, el, endian):
-  props = el.properties
-  n = el.count
-
-  def need(upto):
-    if upto > len(buf):
-      raise PlyError(f'truncated binary data in element "{el.name}"')
-
-  # all scalar: a single structured read
-  if not any(p.is_list for p in props):
-    dt = np.dtype([(p.name, endian + p.dtype) for p in props])
-    end = pos + dt.itemsize * n
-    need(end)
-    arr = np.frombuffer(buf, dt, n, pos)
-    return {p.name: arr[p.name].astype(p.dtype) for p in props}, end
-
-  # single list property with constant length (typical triangle/quad faces): fast path
-  if len(props) == 1 and n > 0:
-    p = props[0]
-    cdt = np.dtype(endian + p.count_dtype)
-    need(pos + cdt.itemsize)
-    c0 = int(np.frombuffer(buf, cdt, 1, pos)[0])
-    if c0 > 0:
-      dt = np.dtype([("c", cdt), ("v", endian + p.dtype, (c0,))])
-      end = pos + dt.itemsize * n
-      if end <= len(buf):
-        arr = np.frombuffer(buf, dt, n, pos)
-        if (arr["c"] == c0).all():
-          return {p.name: arr["v"].astype(p.dtype)}, end
-
-  # general path: variable-length lists and/or mixed properties
-  cols = {p.name: [] for p in props}
-  for _ in range(n):
-    for p in props:
-      if p.is_list:
-        cdt = np.dtype(endian + p.count_dtype)
-        need(pos + cdt.itemsize)
-        k = int(np.frombuffer(buf, cdt, 1, pos)[0])
-        pos += cdt.itemsize
-        idt = np.dtype(endian + p.dtype)
-        need(pos + idt.itemsize * k)
-        cols[p.name].append(np.frombuffer(buf, idt, k, pos).astype(p.dtype))
-        pos += idt.itemsize * k
-      else:
-        sdt = np.dtype(endian + p.dtype)
-        need(pos + sdt.itemsize)
-        cols[p.name].append(np.frombuffer(buf, sdt, 1, pos)[0])
-        pos += sdt.itemsize
-  out = {}
-  for p in props:
-    out[p.name] = cols[p.name] if p.is_list else np.array(cols[p.name], dtype=p.dtype)
-  return out, pos
-
-
-def parse_body(raw: bytes, header: Header):
-  """Returns {element_name: {property_name: column}} for every element in the file."""
-  elements = {}
-  endian = FORMATS[header.format]
-
-  if endian is None:
-    tokens = raw[header.body_offset :].decode("ascii", errors="replace").split()
-    pos = 0
-    for el in header.elements:
-      elements[el.name], pos = _read_ascii_element(tokens, pos, el)
-  else:
-    pos = header.body_offset
-    for el in header.elements:
-      elements[el.name], pos = _read_binary_element(raw, pos, el, endian)
-  return elements
-
-
-# ------------------------------------------------------------- mesh building
-
-
-def _stack(columns, names):
-  if all(n in columns for n in names):
-    return np.stack([columns[n] for n in names], axis=1)
-  return None
-
-
-def triangulate(faces):
-  """Fan-triangulate faces. Accepts a (n, k) array or a list of 1D index arrays."""
-  if isinstance(faces, np.ndarray) and faces.ndim == 2:
-    k = faces.shape[1]
-    if k < 3:
-      return np.empty((0, 3), dtype=np.int64)
-    tris = np.stack(
-      [np.repeat(faces[:, :1], k - 2, axis=1), faces[:, 1 : k - 1], faces[:, 2:k]], axis=2
-    )
-    return tris.reshape(-1, 3).astype(np.int64)
-
-  out = []
-  skipped = 0
-  for f in faces:
-    if len(f) < 3:
-      skipped += 1
-      continue
-    hub = f[0]
-    for i in range(1, len(f) - 1):
-      out.append((hub, f[i], f[i + 1]))
-  if skipped:
-    logger.warning("skipped %d degenerate faces (< 3 vertices)", skipped)
-  return np.array(out, dtype=np.int64).reshape(-1, 3)
-
-
-def fill_data(elements, data):
-  vert = elements.get("vertex")
-  n_vertices = 0
-  if vert:
-    pos = _stack(vert, POS_NAMES)
-    if pos is not None:
-      data["vertices"] = pos.astype(np.float32)
-      n_vertices = len(pos)
-
-    for names in COLOR_ALIASES:
-      col = _stack(vert, names)
-      if col is not None:
-        if np.issubdtype(col.dtype, np.integer):  # uchar 0..255 -> 0..1
-          col = col.astype(np.float32) / np.iinfo(col.dtype).max
-        data["colors"] = col.astype(np.float32)
+  # the reverse input list technique (learned to do this when I tried to implement CLI -a <values> flag thingy)
+  reverse_header_list_list = []
+  while f is not None:
+    match _nextLine(f):
+      case ["end_header"]:
+        reverse_header_list_list.reverse()
         break
+      case ["comment",*_]:
+        continue
+      case ["property", *_] | ["element", *_] as l:
+        reverse_header_list_list.append(l)
+      case i:
+        _invalid("header declaration"," ".join(i),"property ...|element ...")
+  
+  # parse header content
+  file_layout = []
+  lazyParsing = lambda body, **kwargs: kwargs
+  for line in reverse_header_list_list:
+    match line:
+      case ["property", dtype, name]:
+        lazyParsing = lambda body,inner=lazyParsing,dt = dtype, n = name, **kwargs:\
+          inner(body, **{n: parser(dt,body)},**kwargs)
+      case ["property", "list", ctype, dtype, name]:
+        parseIndices = lambda body,inner=lazyParsing,dt = dtype, n = name, count = 0,**kwargs:\
+          inner(body, **{n: [parser(dt,body) for _ in range(count)]},**kwargs)
+        lazyParsing = lambda body,inner=parseIndices,ct = ctype, **kwargs:\
+          inner(body, count = parser(ct,body),**kwargs)
+      case ["element","vertex",count]:
+        file_layout.append(lambda data, hasNormal, hasUv, body, lp=lazyParsing, c=int(count): _elementVertex(data, hasNormal, hasUv, body, lp, c))
+        lazyParsing = lambda body, **kwargs: kwargs
+      case ["element","face",count]:
+        file_layout.append(lambda data, hasNormal, hasUv, body, lp=lazyParsing, c=int(count): _elementFace(data, hasNormal, hasUv, body, lp, c))
+        lazyParsing = lambda body, **kwargs: kwargs
+      case ["element",name,count]:
+        file_layout.append(lambda data, hasNormal, hasUv, body, lp=lazyParsing, c=int(count), n = name: _elementBase(data, hasNormal, hasUv, body, lp, c, n))
+        lazyParsing = lambda body, **kwargs: kwargs
+  file_layout.reverse()
+  return file_layout
 
-    nor = _stack(vert, NOR_NAMES)
-    if nor is not None:
-      data["normals"] = nor.astype(np.float32)
-
-    for names in UV_ALIASES:
-      uv = _stack(vert, names)
-      if uv is not None:
-        data["uvs"] = uv.astype(np.float32)
-        break
-
-  face = elements.get("face")
-  if face:
-    key = next((k for k in FACE_INDEX_NAMES if k in face), None)
-    if key is not None:
-      tris = triangulate(face[key])
-      if tris.size and n_vertices and (tris.min() < 0 or tris.max() >= n_vertices):
-        raise PlyError("face index out of range")
-      data["indices"] += tris.ravel().tolist()
-    else:
-      logger.warning("face element has no vertex_indices/vertex_index property")
-
-  return data
-
+def _parse_body(body,file_layout,data):
+  hasNormal = hasUv = True
+  for e in file_layout:
+    hasNormal,hasUv = e(data,hasNormal,hasUv,body)
+  return hasNormal, hasUv
 
 def parse(path):
   data = tools.dataStructure()
 
   file_path = Path(path)
-  if not file_path.exists():
-    logger.error("file %s does not exist", path)
-    return data
-
-  raw = file_path.read_bytes()
-  header = parse_header(raw)
-  elements = parse_body(raw, header)
-  fill_data(elements, data)
-
-  tools.dataToNumpyArray(data)
-  if data["normals"].size == 0:
-    tools.vertexNeighborNormals(data)
-  tools.dataToNumpyArray(data)
+  if file_path.exists(): 
+    with open(file_path, "rb") as f:
+      logger.debug("Parsing header")
+      file_layout = _parse_header(f)
+      logger.debug("Parsing body")
+      hasNormal, hasUv = _parse_body(f, file_layout, data)
+    if not hasUv:
+      data["uvs"] = []
+    tools.dataToNumpyArray(data)
+    if not hasNormal:
+      tools.vertexNeighborNormals(data)
+    tools.dataToNumpyArray(data)
+  else:
+    _invalid("file path", path, "a file path that exists")
   return data
 
-
 if __name__ == "__main__":
-  parse("inputs/ply/test.ply")
+  path = "inputs/ply/Patchwork chair.ply"
+  data = parse(path)
+  print(
+    len(data["vertices" ]),
+    len(data["indices"  ]),
+    # len(data["uvs"      ]),
+    len(data["mat_ids"  ]),
+    len(data["normals"  ]),
+    len(data["materials"]),
+  )

@@ -46,7 +46,7 @@ def parseMaterials(path):
           materials[currentMat]["data"][a] = [float(arr[1]), float(arr[2]), float(arr[3])]
         case a if a in ["map_Ka", "map_Kd", "map_Ks"]:
           textureFilePath = " ".join(line.strip().split(" ")[1:])
-          materials[currentMat]["data"][a] = textureFilePath
+          materials[currentMat]["data"][a[-2:]] = textureFilePath
         case _:
           continue
           # do sth with os.path.dirname(path) + f"/{textureFilePath}"
