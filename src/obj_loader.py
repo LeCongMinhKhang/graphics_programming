@@ -11,6 +11,7 @@ logger = logging.getLogger(__name__)
 
 def parseMaterials(path):
   materials = {}
+  matLen = 0
   """
   [
     {
@@ -32,7 +33,7 @@ def parseMaterials(path):
         case "newmtl":
           currentMat = arr[1]
           materials[currentMat] = {
-            "id": len(materials.keys()),
+            "id": matLen,
             "data": {
               # "Ka": [1.0, 1.0, 1.0],
               # "Kd": [1.0, 1.0, 1.0],
@@ -40,6 +41,7 @@ def parseMaterials(path):
               # "Ns": 256,
             },
           }
+          matLen += 1
         case "Ns":
           materials[currentMat]["data"]["Ns"] = float(arr[1])
         case a if a in ["Ka", "Kd", "Ks"]:
@@ -78,13 +80,14 @@ def parseFile(path):
   verticesCount = 0
   hasUv = True
   hasNormal = True
+  hasMaterial = False
   tripletHashmap = {}
 
   file_path = Path(path)
   if file_path.exists():
     file = file_path.read_text()
     vNone = None
-    vtNone = None
+    vtNone = [0.0,0.0]
     vnNone = None
     materials = {}
     currentMat = None
@@ -97,14 +100,13 @@ def parseFile(path):
           materials = parseMaterials(os.path.dirname(path) + f"/{matFile}")
         case "usemtl":
           currentMat = arr[1]
+          hasMaterial = True
         case "v":
           obj["v"].append([float(i) for i in arr[1:]])
           if vNone is None:
             vNone = [0.0 for i in obj["v"][0]]
         case "vt":
           obj["vt"].append([float(i) for i in arr[1:3]])
-          if vtNone is None:
-            vtNone = [0.0 for i in obj["vt"][0]]
         case "vn":
           obj["vn"].append([float(i) for i in arr[1:]])
           if vnNone is None:
@@ -131,15 +133,17 @@ def parseFile(path):
             matterial = materials.get(currentMat, {})
             if index is None:
               data["vertices"].append(obj["v"][vi])
-              data["mat_ids"].append(matterial.get("id", 0))
+              data["mat_ids"].append(matterial.get("id",0))
+              # data["colors"].append(matterial.get("data", {"Kd":[1.0,1.0,1.0]})["Kd"])
 
               # scorched earth
-              if ti is None or not hasUv:
+              if ti is None:
+                data["uvs"].append(vtNone)
                 hasUv = False
               else:
                 data["uvs"].append(obj["vt"][ti])
 
-              if ni is None or not hasNormal:
+              if not hasNormal or ni is None:
                 hasNormal = False
               else:
                 data["normals"].append(obj["vn"][ni])
@@ -157,15 +161,17 @@ def parseFile(path):
 
   # Importing the parsed materials to the data  (remember to PREPEND a "Material 0" default fall back material)
   data["materials"] = [m["data"] for m in materials.values()]
-
   # partial UVs/normals are unusable
-  if not hasUv:
+  if not hasUv and not hasMaterial:
     data["uvs"] = []
   tools.dataToNumpyArray(data)
 
   if not hasNormal:
     tools.vertexNeighborNormals(data)
   tools.dataToNumpyArray(data)
+  
+  print(hasUv,hasMaterial,hasNormal)
+
   return data
 
 
