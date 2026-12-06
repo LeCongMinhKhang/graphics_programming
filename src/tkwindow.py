@@ -218,7 +218,7 @@ class App(tk.Tk):
       ),
     )
     self.table.newRow(
-      self.table.label(text="Texture"),
+      self.table.label(text="Normal coloring"),
       self.table.checkButton(
         id="texture", command=self.change_color_mode, variable=self.texture_var, default=False
       ),

@@ -46,12 +46,14 @@ def dataToNumpyArray(data):
     data["colors"] = np.array(data["colors"], dtype=np.float32)
 
   def standardizeMaterial(input):
-    return {
-      "Ka": input["Ka"] if isinstance(input["Ka"], str) else np.array(input["Ka"], dtype=np.float32) ,
-      "Kd": input["Kd"] if isinstance(input["Kd"], str) else np.array(input["Kd"], dtype=np.float32) ,
-      "Ks": input["Ks"] if isinstance(input["Ks"], str) else np.array(input["Ks"], dtype=np.float32) ,
-      "Ns": np.float32(input["Ns"])                 ,
-    }
+    for k in ("Ka", "Kd", "Ks"):
+      entry = input.get(k)
+      if entry is not None and not isinstance(entry, str):
+        input[k] = np.array(entry, dtype=np.float32)
+    entry = input.get("Ns")
+    if entry is not None and not isinstance(entry, str):
+      input["Ns"] = np.float32(entry)
+    return input
 
   if data["materials"] is None or len(data["materials"]) == 0:
     data["materials"] = None
