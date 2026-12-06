@@ -1274,6 +1274,11 @@ class AppOgl(OpenGLFrame):
               "value": time.time() - self.start_time,
               "type": "float",
             },
+            {
+              "name": "iMouse",
+              "value": np.array([self.mouse["mb_x"], self.mouse["mb_y"]], dtype=np.float32),
+              "type": "vec2",
+            },
           ]
         ),
       )

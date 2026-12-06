@@ -8,7 +8,6 @@ def scenes(gl_app: AppOgl):
 
   def build_scene(self):
     self.program_name = "fire"
-    self.color_mode = "color"
 
     self.create_program(
       self.program_name,

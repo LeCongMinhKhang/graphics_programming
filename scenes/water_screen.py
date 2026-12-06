@@ -8,7 +8,6 @@ def scenes(gl_app: AppOgl):
 
   def build_scene(self):
     self.program_name = "water"
-    self.color_mode = "color"
 
     self.create_program(
       self.program_name,
@@ -21,6 +20,7 @@ def scenes(gl_app: AppOgl):
       obj,
       program_name=self.program_name,
       model_matrix=transform.identity(),
+      materials="shiny",
     )
 
   name = "water screen"
