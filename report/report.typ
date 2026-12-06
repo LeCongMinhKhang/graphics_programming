@@ -110,16 +110,18 @@
   image("images/gui.png", width: 100%),
   caption: [Application at startup],
 )
-test This project aims to provide an application displaying 3D objects using the OpenGL pipeline. The user can interact with a graphical interface to chose which objects are displayed. In particular, basic 2D and 3D objects are defined by default.
+This project aims to provide an application displaying 3D objects using the OpenGL pipeline. The user can interact with a graphical interface to chose which objects are displayed. In particular, basic 2D and 3D objects are defined by default.
 This application can also be used to visualize atoms following the Bohr model and some simple molecules.
 
 To allow the user to further build on the existing project, we provide an interface for the user to create their own scenes (see @scenes). A scene is defined as a collection of objects and lights. The user has the ability to modify the aspect of the objects by changing the lighting program used, as well as the materials used in the scenes.
 
+From these scenes, the user can use the different rendering modes to build ground truth datasets for various computer vision tasks, even exporting to COCO format.
+
 = User manual, features
 
 The application can be run by executing the command `python3 main.py` at the project root. Once this command is ran, a window appear, composed of 2 panels.
-- Left is the GL display, where the 3D scene is rendered. At startup, it is empty.
-- Right is the control panel, where the user can modify the scenes parameters.
+- Left is the GL display, where the 3D scene is rendered. At startup, it is empty with the help popup displayed indicating the key bindings.
+- Right is the control panel, where the user can modify the scenes parameters and rendering modes.
 
 *Scenes*:\
 The first 4 rows allow the user to chose which scene to display.
@@ -134,7 +136,7 @@ The first 3 give the default scenes.
 )
 The last scene row defines custom scenes. This category will contained every user-defined scene. Some scenes are provided by default as examples.
 
-When the "file" scene of the Custom category is selected, it opens a new box where the user can enter a file path towards an `.obj` file. Once the path is entered, the user must press the Enter key to validate, then the object loaded will be displayed.
+When the "file" scene of the Custom category is selected, it opens a new box where the user can enter a file path towards an `.obj` or `.ply` file. Once the path is entered, the user must press the Enter key to validate, then the object loaded will be displayed.
 
 *Lighting*:\
 This application defines several programs that are tasked to transform the objects to the screen space. The program actually used to render the scene can be selected Each program will alter the way the objects are displayed on the final screen.
@@ -144,10 +146,14 @@ This application defines several programs that are tasked to transform the objec
   [flat], [Apply the color of the first vertex of the face to the whole face.],
   [interpolation], [Apply the color on each vertex of the faces, and interpolate for fragments between face vertices.],
   [phong],
-  [Apply the Phong shading algorithm to the scene.\ Materials are used on each object to define the specific parameters (ambient_color, k_ambient, k_diffuse, k_specular, shininess).],
+  [Apply the Phong shading algorithm to the scene.\ Materials are used on each object to define the specific parameters ($K_"ambient"$, $K_"diffuse"$, $K_"specular"$, $N_"specular"$).],
 
-  [goureaud],
-  [Apply the Goureaud shading method.\ Materials are used on each object to define the specific parameters (ambient_color, k_ambient, k_diffuse, k_specular, shininess).],
+  [blinn], [Apply the Phong-Blinn shading algorithm variant to the scene.],
+
+  [goureaud], [Apply the Goureaud shading algorithm variant to the scene.],
+
+  [unwrap],
+  [Same as the "interpolation" shader, but the rotation value controls the visual unwrapping of the shape into texture (a linear interpolation between scene coordinates and uv coordinates).],
 )
 
 #emph[Note]: see @lighting for more details about the shading algorithms.\
@@ -155,17 +161,17 @@ This application defines several programs that are tasked to transform the objec
 Specific shading programs can be defined by the scenes, but will not be registered in the global selection #emph[Lighting]. These program options are only set at scene selection and cannot be activated after.
 
 *Material*:\
-The material section provides a choice of materials that will be applied to every object in the scene. Some scenes define a different material to each object (for example atom scenes have a metal or gold material for the spheres and a rubber material assigned to the rings). Be aware that selecting a material will assign the choice to every object in the scene.
+The material section provides a choice of materials that will be applied to every object in the scene. Some scenes define a different material to each object (for example atom scenes have a metal or gold material for the spheres and a rubber material assigned to the rings). Be aware that selecting a material throuth the GUI will assign it to every object in the scene.
 
 The default materials are: \
 default, shiny, matte, rubber, metal, gold, copper, ceramic, glass, skin.
 
-This parameter only applies paired with the "phong" and "goureaud" shading programs.
+This parameter only applies paired with the "phong", "blinn" and "goureaud" shading programs.
 
 *Number of lights*:\
 This section changes the number of lights. Lights are defined by default and will override any scene-specific lights when changed. The lights are created in a circular shape (see code for more details). \
 
-This parameter only applies paired with the "phong" and "goureaud" shading programs.
+This parameter only applies paired with the "phong", "blinn" and "goureaud" shading programs.
 
 *Wireframe*:\
 This option toggles the wireframe view.
@@ -175,8 +181,8 @@ This option toggles the wireframe view.
   [#image("images/wireframe_off.png")], [ #image("images/wireframe_on.png")],
 )
 
-*Texture*: \
-This option toggles the use of texture. Objects may be associated with a texture, and can be rendered this way. When no texture is provided, enabling the option may make the object invisible, or use a previously defined texture.
+*Normal coloring*: \
+This option toggles the normal coloring mode. When activated, mesh will be colored with surface normals.
 #grid(
   columns: 2,
   column-gutter: 1em,
@@ -184,7 +190,7 @@ This option toggles the use of texture. Objects may be associated with a texture
 )
 
 *Back face culling*:\
-This option toggles back face culling. When rendering a 3D scene, we may want to avoid rendering the face poiting away from the camera because they are not likely to have been designed to be visible from this orientation. By doing so, we cut some calculations and reduce the computation time needed to calculate each frame.
+This option toggles back face culling. When rendering a 3D scene, we may want to avoid rendering the faces pointing away from the camera because they are not likely to have been designed to be visible from this orientation. By doing so, we cut some calculations and reduce the computation time needed to calculate each frame.
 #grid(
   columns: 2,
   column-gutter: 1em,
@@ -193,6 +199,29 @@ This option toggles back face culling. When rendering a 3D scene, we may want to
 
 *Rotation slider*:\
 The rotation slider controls the rotation period of the scene around the origin. All objects will be affected by the rotation, but not the lights.
+
+*Take screenshot:*\
+This part of the control panel allow the user to capture a screenshot of the rendering panel and save it on the computer. The capture is triggered by the press of the "Save Image" button. The destination path of the screenshot can be modified thanks to the different fields below.
+
+*Render mode:*\
+This option allow the user to change the rendering mode of the scene among the available ones:
+#table(
+  columns: 2,
+  [*Rendering mode*], [*Description*],
+  [rgb], [Base rendering mode.],
+  [depth], [Display the depth buffer.],
+  [masks], [Apply a mask of a different color on each object of the scene.],
+  [labels], ["rgb" render mode with labelled bounding boxes on each object of the scene.],
+)
+
+*Coco file path:*\
+The file path to the `coco.json` file.
+
+*Load Coco:*\
+Loads to memory the Coco file into the memory (the one indicated in "Coco file path").
+
+*Add to Coco:*\
+Adds the current frame displayed on the rendering panel to the Coco dataset, in the same directory as the loaded Coco file (first the user has to initialize the database by clicking on "Load Coco" button).
 
 *Performances*:\
 In the top left corner of the application is displayed an frame per second (fps) counter. The higher this value is, the smoother the user will experience the displayed scene. The second value is the bottom 1% of the values over 100 values of fps collected. This gives a measure of the worst performances of the app and completes the mean measure of the fps value.
@@ -203,6 +232,8 @@ By left clicking and dragging on the left panel, the user can change the camera 
 By right clicking and dragging on the left panel, the user can move the camera around the scene.\
 By scrolling on the left panel, the user can zoom or dezoom the camera on the scene.
 
+
+#underline[Note]: the detailed description of the key bindings shortcuts can be found in @keybindings.
 
 = Software structure
 
@@ -234,13 +265,24 @@ Some uniforms are shared between every object:
 - `float iTime`: the time since the window opening, in seconds.
 - `vec4 iMouse`: mouse info (xy: current if MLB down, zw: click).
 - `vec2 iResolution`: the dimensions of the display window, in pixels.
+- `bool iNormalDebug`: whether the normal coloring mode is enabled.
 
-And some uniforms are expected by the shader program, but specific to each object:
+Some other uniforms are expected by the shader program, but specific to each object:
 - `mat4 model`: the model matrix to place an object in the world
 - `mat4 view`: the tranform matrix from world to camera view
 - `mat4 projection`: the transform matrix from camera view to screen
 - `vec3 view_pos`: the world position of the camera
 
+And finally some uniforms are specific to each part of objects, the material uniforms:
+- `sampler2D ka_map`: $K_a$ texture map
+- `sampler2D kd_map`: $K_d$ texture map
+- `sampler2D ks_map`: $K_s$ texture map
+- `sampler2D ns_map`: $N_s$ texture map
+- `vec3 ka_factor`: $K_a$ texture factor
+- `vec3 kd_factor`: $K_d$ texture factor
+- `vec3 ks_factor`: $K_s$ texture factor
+- `float ns_factor`: $N_s$ texture factor
+These are used for the Phong, Blinn and Goureaud shading, and define the material used by the object part.
 
 == Scenes <scenes>
 Scenes are a collection of objects. The objects positions in the world are changed thanks to the `model` matrix uniform.
@@ -258,11 +300,13 @@ To define a new scene, the user must declare a function named `scenes` that take
     name: str,
     filePath: str = None,
     data_f: lambda: dict = None,
+    label: str = None,
   )```],
   [Add an object of given name. If an object of this name is in memory and available, it is reused.
     - `name` is the name of the object
-    - If `filePath` is provided, the file is parsed (must be an `.obj` file) and added to the scene. No caching is done on files.\
+    - If `filePath` is provided, the file is parsed (must be an `.obj` file) and added to the scene. No caching is done on files.
     - If `data_f` is provided, the data used to create the object will be obtained from this function. #underline[Warning:] if an object is cached and available with the same name, this parameter will be ignored
+    - If `label` is provided, the object will be labelled with this string (used in "labels" rendering mode).
   ],
 
   [```python update_object(
@@ -270,13 +314,12 @@ To define a new scene, the user must declare a function named `scenes` that take
     obj_id,
     program_name=None,
     model_matrix=None,
-    mode=None,
-    static_uniforms=None,
-    textures=None,
+    gl_mode=None,
     color_mode=None,
-    material=None,
+    static_uniforms=None,
+    materials=None,
   )```],
-  [Updates the data of the object of index `obj_id`. The user should use this function after `add_object` to ensure the object has the wanted properties: a cached object can have been returned, thus having modified properties from the initial object.],
+  [Updates the data of the object of index `obj_id`. The user should use this function after `add_object` to ensure the object has the wanted properties: a cached object can have been reused, thus having modified properties differing from the default object.],
 
   [```python create_program(self,
     name,
@@ -286,9 +329,9 @@ To define a new scene, the user must declare a function named `scenes` that take
   [Creates a shader program named `name`. If `name` is a predefined shader program, no need to fill `vert_shader` and `frag_shader` paths. \ #underline[Note:] The predefined shader programs (flat, interpolation, phong and goureaud) will be automatically created, no need to call this function for them. \ Returns the id of this program.],
 
   [```python add_lights(
-  self,
-  nb_lights,
-  uniforms=None,
+    self,
+    nb_lights,
+    uniforms=None,
   )```],
   [Add lights to the scene. Takes a list of `Light` class instances.],
 )
@@ -305,12 +348,13 @@ All shape generators follows a similar process like the following graph, with co
 We chose to bundle object data for rendering under the form:
 ```python
 data = {
-  "vertices" # np.array((n, 3))
-  "indices"  # (optional): np.array((n)) if ommited, will be picking k-tuples from the vertices array where k is the size of primitive (eg 3 for triangles)
-  "colors"   # np.array((n, 3)) each component must be in [0, 1]
-  "uvs"      # np.array((n,2)) each component must be in [0,1]
-  "normals": # np.array((n, 3))
-  "mode":    # GL mode, indicating the rendering mode (eg: GL\_TRIANGLES, GL\_TRIANGL_STRIP, ...)
+  "vertices"   # np.array((n, 3))
+  "indices"    # (optional): np.array((n)) if ommited, will be picking k-tuples from the vertices array where k is the size of primitive (eg 3 for triangles)
+  "colors"     # np.array((n, 3)) each component must be in [0, 1]
+  "uvs"        # np.array((n,2)) each component must be in [0,1]
+  "normals":   # np.array((n, 3))
+  "materials": # np.array((m,)) each component is a dict containing "Ka", "Kd", "Ks", "Ns"
+  "gl_mode":   # GL mode, indicating the rendering mode (eg: GL\_TRIANGLES, GL\_TRIANGL_STRIP, ...)
 }
 ```
 All shape generators and `.ply`/`.obj`/`.mtl` files parsing outputs are converted to this format before being passed into the rendering pipeline:
@@ -324,28 +368,31 @@ All shape generators and `.ply`/`.obj`/`.mtl` files parsing outputs are converte
     - `modulo`: taking in each vertex's coordinate arbritrarily multiplied, modulous-ed, and normalized to fit on [0,1] in the three axis as color. Early implementation for testing.
 - `uvs`: asside from file parsing in and used as is, it is complicatedly generated and has a process we will go into later.
 - `normals`: generated from `vertices` and `indices` using an algorithm
+- `materials`: the list of materials used in the object
+- `gl_mode`: depends on the data given (lines, triangles, strip, ...)
 
 === Obj files
 The parsing of `.obj` files is implemented in the `src/obj_loader.py` file.
 
 From the wiki, we can see that `.obj` files are text files with the syntax:
-#figure(```md
-<fieldtype> <field1> <field2> <etc..>
-v 0.123 0.234 0.345 1.0
-...
-vt 0.500 1 [0]
-...
-vn 0.707 0.000 0.707
-...
-vp 0.310000 3.210000 2.100000
-...
-f 1 2 3
-f 3/1 4/2 5/3
-f 6/4/1 3/5/3 7/6/5
-f 7//1 8//2 9//3
-f ...
-```,
-  caption: [Section of Wikipedia's obj file example https://en.wikipedia.org/wiki/Wavefront_.obj_file]
+#figure(
+  ```md
+  <fieldtype> <field1> <field2> <etc..>
+  v 0.123 0.234 0.345 1.0
+  ...
+  vt 0.500 1 [0]
+  ...
+  vn 0.707 0.000 0.707
+  ...
+  vp 0.310000 3.210000 2.100000
+  ...
+  f 1 2 3
+  f 3/1 4/2 5/3
+  f 6/4/1 3/5/3 7/6/5
+  f 7//1 8//2 9//3
+  f ...
+  ```,
+  caption: [Section of Wikipedia's obj file example https://en.wikipedia.org/wiki/Wavefront_.obj_file],
 )
 Things to note of is that this files contains `vertices`, `uvs`, `normals` with fields starting with `v`, `vt`, `vn`. Also `f` fields denotes `indices`, in the format of having multiple `v/vt/vn` field per vertex index that is in a face, with the indices being 1-indexed.
 Colors are parsed from the `.mtl` files that denotes what material will be applied the next group of faces have. A limitation is that the materials are not applied, only the textures (the materials have to be defined manually).
@@ -373,52 +420,52 @@ All the colled data is aggregated in the structure defined in @data_format and r
 From this blog post https://paulbourke.net/dataformats/ply/, we can see that `.ply` files are significantly more complex to parse,comprizing of 2 sections `header` and `body`:
 #figure(
   ```md
-ply
-format ascii 1.0
-comment Mars model by Paul Bourke
-element vertex 259200
-property float x
-property float y
-property float z
-element face 516960
-property list uchar int vertex_indices
-end_header
-15081.5 -3.45644e+06 65.8061
-15081 -3.45659e+06 197.422
-15078.2 -3.45648e+06 329.009
-15075.4 -3.45663e+06 460.597
-15071.2 -3.4567e+06 592.148
-15065.6 -3.45674e+06 723.653
-15059.9 -3.457e+06 855.16
-15050.7 -3.45674e+06 986.473
+  ply
+  format ascii 1.0
+  comment Mars model by Paul Bourke
+  element vertex 259200
+  property float x
+  property float y
+  property float z
+  element face 516960
+  property list uchar int vertex_indices
+  end_header
+  15081.5 -3.45644e+06 65.8061
+  15081 -3.45659e+06 197.422
+  15078.2 -3.45648e+06 329.009
+  15075.4 -3.45663e+06 460.597
+  15071.2 -3.4567e+06 592.148
+  15065.6 -3.45674e+06 723.653
+  15059.9 -3.457e+06 855.16
+  15050.7 -3.45674e+06 986.473
 
-     lots of vertices follow
+       lots of vertices follow
 
-14541.2 3.33642e+06 -698.464
-14547.7 3.33663e+06 -571.58
-14551.5 3.33649e+06 -444.589
-14552.7 3.336e+06 -317.541
-14556.9 3.33645e+06 -190.56
-14558.7 3.33661e+06 -63.5247
-3 0 721 1
-3 721 0 720
-3 1 722 2
-3 722 1 721
-3 2 723 3
-3 723 2 722
+  14541.2 3.33642e+06 -698.464
+  14547.7 3.33663e+06 -571.58
+  14551.5 3.33649e+06 -444.589
+  14552.7 3.336e+06 -317.541
+  14556.9 3.33645e+06 -190.56
+  14558.7 3.33661e+06 -63.5247
+  3 0 721 1
+  3 721 0 720
+  3 1 722 2
+  3 722 1 721
+  3 2 723 3
+  3 723 2 722
 
-     lots of triangular facets follow
+       lots of triangular facets follow
 
-```,
-  caption: [Example ascii ply file https://paulbourke.net/dataformats/ply/example1.ply]
+  ```,
+  caption: [Example ascii ply file https://paulbourke.net/dataformats/ply/example1.ply],
 )
 The header section denotes that this is a `ply` file, encoding format (`ascii`), elements (`vertex`, `face`) and element properties (`property ...`). What makes `.ply` files more complex is that the elements and element properties are less defined structure of a standard data storage structure, and more of a named object that relies on whatever software that read or writes it to give it meaning. This shows up in `.ply` files that contains more elements and properties like `multi_texture_vertex`, `multi_texture_face`, `tx`, `u`, `v`, `tn`, etc.
 
 For this reason, our software will only really focus on the following elements and their accompanying properties that matches up nicely with the data structure used through out the program:
-- vertex:  x, y, z, nx, ny, nz, s, t, red, green, blue, alpha, 
+- vertex:  x, y, z, nx, ny, nz, s, t, red, green, blue, alpha,
 - face: vertex_indices
 
-Each elements groups are defined with a count, and each property are defied with a type with varying byte size. This is important for if the body is encoded as contiguous binary block, you are able to parse each element separately. 
+Each elements groups are defined with a count, and each property are defied with a type with varying byte size. This is important for if the body is encoded as contiguous binary block, you are able to parse each element separately.
 Each vertex's declaration is a collection of numbers corresponding to the fields defined in the header, filling in default values if fields are missing. Where as face declaration starts with a `count` tracking how many vertex makes up this face, and the numbers following it are the vertex indices.
 
 We have chosen to parse by reading in a number of bytes at a time, depending on the field type, from the file and decode as ascii when it is necessary. This means the speed of parsing is slow but consistently grows at the total number of fields times the number of elements that makes use of those fields.
@@ -554,22 +601,7 @@ All of these shapes are generated in a process similar to the Cube, as some comb
 
 For `uvs`, we position a vertical slice, from pole to pole to form the left/right side of the uv map, as for the triangle fan on top and bottom, we place slices to split each triangle separately to beable to evenly split them along the top and bottom of the uv maps:
 #pagebreak()
-// #columns(2,[
-//   #figure(
-//     image("images/cylinder-wrapped.PNG", width: 80%),
-//     caption: [Cylinder with texture],
-//   )
-//   #colbreak()
-//   #figure(
-//     image("images/cylinder-unwrapped.PNG", width: 80%),
-//     caption: [Cylinder unwrapped],
-//   )
-// ])
-//
 
-// #figure(
-//   caption: [Cylinder with texture],
-// )
 #figure(
   image("images/anim/anim-10.PNG", width: 100%),
   caption: [Cylinder textured],
@@ -690,6 +722,18 @@ Note that this implementation can not handle illegal (eg. divide by 0) or limits
 
 Since the `limx` and `limy` defines a rectangle area and the surface is continuous (by limitations), `uvs` are very simple to map almost 1 to 1
 
+== Textures
+When we want to render objects, textures are often applied on top of meshes. This allows artists to separate the work of texturing from modelling.
+
+In our application, we support the use of textures through materials. Thus, we can define a texture for each of $K_a$, $K_d$, $K_s$ and $N_s$, the parameters of a material.
+
+The material is then applied to a subpart of the object. In order to communicate this information to the shader program, we use materials. These are updated for each part of the mesh separately. The details of the implementation can be observed in @texture_management.
+
+#figure(
+  image("images/texture_management_diagram.png", width: 100%),
+  caption: [Texture management],
+) <texture_management>
+
 == Shaders
 In a given scene, each object is associated with a shader program. A shader program is created from 2 shaders: a vertex shader and a fragment shader. Specifically, when a program is created (in `Pipeline.update_program`), the 2 shader files are uploaded to the GPU before being compiled. They are then linked into a program, and the 2 former shader objects are destroyed. \
 
@@ -697,10 +741,10 @@ However, the shaders might need some associated data: uniforms and textures. The
 - #underline[uniforms]: \ #text[
     The uniforms are separated in 2 categories: static and dynamic.\
     As the name suggests, the static ones stay the same during the whole execution of the program, while the dynamic ones change from frame to frame.\
-    There are currently only 2 dynamic uniforms: one to track the time passed from the start of the execution (`float iTime`), and another to track the mouse position (`vec4 iMouse`). Dynamic uniforms are computed for each frame and are declared in `windows.py`, thus this type of uniforms is not available for the final user. However, static uniforms can be defined by the user and passed as parameters in `Pipeline.add_object` during the creation of each object.
+    There are currently only 2 dynamic uniforms: one to track the time passed from the start of the execution (`float iTime`), and another to track the mouse position (`vec4 iMouse`). Dynamic uniforms are computed for each frame and are declared in `tkwindows.py`, thus this type of uniforms is not available for the final user. However, static uniforms can be defined by the user and passed as parameters in `Pipeline.add_object` during the creation of each object.
   ]
 - #underline[textures]: \ #text[
-    Currently textures are not supported.
+    Textures are uploaded once when they are imported through `Pipeline.add_object` or `Pipeline.update_object`. Their location is then stored by the program and bound to units when needed by a shader program. The information is communicated to the vertex and fragment shaders through uniforms: the `sampler2D *_map` ones.
   ]
 
 == Lighting <lighting>
@@ -710,9 +754,11 @@ A light is declared in python as an instance of the class `Light`, that is simpl
 Currently, the class is as follow:
 #align(center)[#raw(read("../src/light.py"), lang: "python", block: true)]
 
-With the light passed down to the fragment shader, we simply have to apply a formula (Goureaud, Phong, ...) to obtain the fragment color.
+With the light passed down to the fragment shader, we simply have to apply a formula (Goureaud, Phong, ...) to obtain the final color.\
+The surface color is actually obtained through the fragment color (from the vertex shader via interpolation) and the material $K_d$ component. It is computed as the product of the 2: `frag_color * kd_factor * texture(kd_map, frag_tex_coord).rgb`.
+Here, we can see why we separate the $K_d$ component in 2 parts: the `kd_factor` is defined when the material is a vector, and the `kd_map` is defined when a texture is used.
 
-We also provide the support for materials by defining a set of default values for the different variables used during Phong or Goureaud rendering.
+We also provide the support for materials by defining a set of default values for the different variables used during Phong, Phong-Blinn or Goureaud shading.
 
 == GUI
 // explain user interface choices and navigation
@@ -728,7 +774,7 @@ The right panel provides the ability for the user to change the scene itself. Th
 
 The GUI window is implemented thanks to the python module Tkinter.
 
-== Keyboard bindings
+== Keyboard bindings <keybindings>
 Tkinter allows users to bind functions to different key presses via the following format
 ```python
 tkElement.bind("<key/mouse_action>", command = function())
@@ -977,6 +1023,12 @@ As the shape generators were being written, a lot of operations felt like they c
 The `normalsGenerator`, given how it works, has some rendering artifacts depending on specific vertex's configuration, and is also the slowest part of any shape generation steps, which is unideal.
 
 The `uvSlicer` went through countless iteration and bugsfixes and changes to its operation as it was being developped and as needs rising while applying it in uv-mapping the shapes. Original versions of the slicer had failed attempts at optimization of the side assignment and vertex copying to limit the ammount of nested looping that the current working version has. And the amount of effort went into building this tool doesn't justify its usage as a "time saving" shortcut to uv mapping.
+
+= AI Usage
+We hereby certify that no AI has been used in the redaction of this report.
+
+Claude free version has been used to correct certain parts of the code.
+In no case AI has been use to design the structure of our project nor took major part in the writing of the code files. It has been used as a debugging/theoretical help tool rather than a coding support.
 
 = Sources
 The source code for this project can be found in this public Github repository #link("https://github.com/LeCongMinhKhang/graphics_programming").

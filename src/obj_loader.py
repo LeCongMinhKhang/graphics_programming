@@ -42,7 +42,6 @@ def parseMaterials(path):
           }
         case "Ns":
           materials[currentMat]["data"]["Ns"] = float(arr[1])
-          print("aaaaa")
         case a if a in ["Ka", "Kd", "Ks"]:
           materials[currentMat]["data"][a] = [float(arr[1]), float(arr[2]), float(arr[3])]
         case a if a in ["map_Ka", "map_Kd", "map_Ks"]:
@@ -51,7 +50,6 @@ def parseMaterials(path):
         case _:
           continue
           # do sth with os.path.dirname(path) + f"/{textureFilePath}"
-  print(materials)
   return materials
 
 
