@@ -35,6 +35,7 @@ uniform bool iNormalDebug;
 uniform sampler2D ka_map;
 uniform sampler2D kd_map;
 uniform sampler2D ks_map;
+uniform sampler2D ns_map;
 uniform vec3 ka_factor;
 uniform vec3 kd_factor;
 uniform vec3 ks_factor;
@@ -89,13 +90,14 @@ void main() {
         vec3 ka = ka_factor * texture(ka_map, frag_tex_coord).rgb;
         vec3 kd = kd_factor * texture(kd_map, frag_tex_coord).rgb;
         vec3 ks = ks_factor * texture(ks_map, frag_tex_coord).rgb;
+        float ns = ns_factor * texture(ns_map, frag_tex_coord).r;
 
         vec3 N = normalize(frag_normal);
         vec3 V = normalize(view_pos - frag_pos);
 
         frag_color = ka * color;
         for (int i = 0; i < num_lights; ++i) {
-            frag_color += calcLight(color * kd, ks, lights[i], N, V, ns_factor);
+            frag_color += calcLight(color * kd, ks, lights[i], N, V, ns);
         }
     }
 
