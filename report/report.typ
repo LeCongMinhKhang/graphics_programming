@@ -1009,6 +1009,12 @@ Using our scene builder, we can combine several objects imported from different 
   ) <bbox_results>],
 )
 
+The following is a more elaborate example scene for training recognition of human roles on the war battle ground to have weapons powered by AI avoid harming non combatant medical staffs:
+#figure(
+  image("images/!!war.png", width: 100%),
+  caption: [Battle field scene],
+)
+
 = Challenges encountered
 == Camera
 The integration of cameras inside the project architecture raised some questions about the project modularity and organisation. Indeed, cameras are needed to represent a 3D scene and one could decide to not provide any support from the library and ask the user to compute the view and projection matrices directly inside the vertex shader.

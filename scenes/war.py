@@ -11,7 +11,7 @@ def scenes(gl_app: AppOgl):
 
   def build_scene(self):
     self.update_object( # *thing will spread the result of thing into positional args, this just happens to works out lol
-      *self.add_object("fort", data_f=lambda: parseFile(path=stitched("inputs/obj/2fort/slim2fort.obj"))),
+      *self.add_object("fort", data_f=lambda: parseFile(path=stitched("inputs/obj/2fort/2fort.obj"))),
       model_matrix=transform.translate(z=-10) @ transform.scale(10) @ transform.rotate(axis=(1,0,0),angle = 90),
     )
     # def genGround():

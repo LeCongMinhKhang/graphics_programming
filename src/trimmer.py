@@ -10,6 +10,9 @@ def divide_into(filepath,size_byte = 100 * 1024 * 1024):
     print("splitted file into multiple files")
 
 def stitched(fileroot):
+  file = Path(fileroot)
+  if file.is_file():
+    return fileroot
   with open(fileroot,"wb") as f:
     count = -1
     while True:
